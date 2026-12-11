@@ -234,7 +234,7 @@
       <tr><td><span class="mono">facility</span></td><td><span class="tag new">new</span></td><td>The loan state machine and its one-shot beacon</td></tr>
       <tr><td><span class="mono">covenant</span></td><td><span class="tag new">new</span></td><td>Delegated spender that enforces the loan terms on every payment</td></tr>
       <tr><td><span class="mono">wallet_admin</span></td><td><span class="tag new">new</span></td><td>The wallet's admin, which allows closing only at settlement or foreclosure</td></tr>
-      <tr><td>Client, CLI, web app, tests</td><td><span class="tag new">new</span></td><td>90 Aiken tests, emulated lifecycles against the real scripts, a devnet end-to-end test</td></tr>
+      <tr><td>Client, CLI, web app, tests</td><td><span class="tag new">new</span></td><td>103 Aiken tests, emulated lifecycles against the real scripts, a devnet end-to-end test</td></tr>
     </tbody>
   </table>
   <div class="foot"><span>Bollard</span><span>Reuse</span></div>
@@ -259,9 +259,9 @@
     <table>
       <thead><tr><th>Transaction (measured)</th><th class="num">Fee, ADA</th></tr></thead>
       <tbody>
-        <tr><td>Prepare and open</td><td class="num">1.06</td></tr>
+        <tr><td>Prepare and open</td><td class="num">1.07</td></tr>
         <tr><td>Fund</td><td class="num">0.67</td></tr>
-        <tr><td>Pay a supplier (×3)</td><td class="num">2.08</td></tr>
+        <tr><td>Pay a supplier (×3)</td><td class="num">2.11</td></tr>
         <tr><td>Repay an instalment (×3)</td><td class="num">1.01</td></tr>
         <tr><td>Collect, release, finish</td><td class="num">1.48</td></tr>
         <tr><td>Admin registration deposit (kept)</td><td class="num">2.00</td></tr>
@@ -329,7 +329,7 @@
         <li>TypeScript client and CLI for every transaction</li>
         <li>Web app with CIP-30 wallets: <span class="mono">just frontend</span></li>
         <li>Unit, emulated-lifecycle and devnet tests: <span class="mono">just test</span></li>
-        <li>Specification and threat model</li>
+        <li>Specification and a threat model of 20 attacks</li>
       </ul>
     </div>
     <div class="rule-top">
