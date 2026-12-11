@@ -98,7 +98,7 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
       resolveNetwork({ network: "preview", provider: { kind: "yaci", url: indexerUrl, adminUrl } }, provider),
     );
     if (typeof network === "object") {
-      log(`slot length ${network.slotLengthMs} ms, system start ${new Date(network.systemStart).toISOString()}`);
+      log(`slot clock ${JSON.stringify(network.slotConfig)}`);
     }
     log(`chain time ${new Date(await chainTime(provider)).toISOString()}, local time ${new Date().toISOString()}`);
     const send = (label: string, build: () => Promise<BuiltTx>) =>

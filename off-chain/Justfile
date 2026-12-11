@@ -17,6 +17,7 @@ build: _install
 # Unit tests, the emulated lifecycle (every transaction through the real
 # validators), and the devnet test when a devnet is up.
 test: _install
+    @npm run --silent typecheck
     @npm run --silent test
 
 # Configuration, deployment, protocol settings.
