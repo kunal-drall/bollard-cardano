@@ -24,6 +24,9 @@ pub const settings_name: AssetName = "bollard-settings"
 pub const facility_policy: PolicyId =
   #"fa000000000000000000000000000000000000000000000000000000"
 
+pub const wallet_config_policy: ByteArray =
+  #"77777777777777777777777777777777777777777777777777777777"
+
 pub const wallet_hash: PolicyId =
   #"ab000000000000000000000000000000000000000000000000000000"
 
@@ -117,6 +120,8 @@ pub fn open_datum() -> FacilityDatum {
     borrower: borrower(),
     lender: None,
     wallet: wallet_hash,
+    seed: seed(),
+    wallet_config: wallet_config_policy,
     loan_policy,
     loan_name,
     principal,

@@ -1,14 +1,22 @@
+// Bollard's protocol settings: a contracts-library `settings_typed` instance
+// holding `ProtocolSettings { params }` (pause flag, origination fee, treasury,
+// minimum grace period). The facility validator reads it as a reference input.
+// Changes go through the library's propose -> apply flow, so a delay between
+// the two gives users notice (see spec/bollard.md §3).
+//
+// Also here: the borrower's wallet config, an untyped `settings` instance
+// holding the smart wallet's `WalletConfig { members, threshold }`.
+
 import {
   type BuiltTx,
-  type Data,
   deserializeAddress,
   deserializeDatum,
   type IFetcher,
-  mConStr0,
-  mConStr1,
   networkConfig,
   type NetworkInput,
+  type PlutusScript,
   resolveScriptHash,
+  serializeAddressObj,
   toMeshUtxo,
   TxBuilder,
   type TxWallet,
@@ -22,63 +30,45 @@ import {
   SETTINGS_TOKEN_NAME,
   type SettingsDatum,
   type SettingsParams,
+  settingsScript,
   settingsScriptAddress,
   settingsTypedScript,
+  walletConfigToData,
 } from "@contracts-library/meshjs";
+import {
+  type PlutusJson,
+  type ProtocolParams,
+  protocolParamsFromJson,
+  protocolParamsToData,
+} from "./codec.js";
+import { type ChainProvider, findSettingsUtxo, type SettingsRef } from "./contract.js";
 
-import { findSettingsUtxo, type GiftCardProvider, type SettingsRef } from "./contract.js";
+/** Lovelace locked with a settings NFT. */
+export const SETTINGS_LOVELACE = 3_000_000n;
 
-// Version note: @contracts-library/meshjs (package.json) ships the Settings
-// validator that the on-chain code reads through contracts-library-aiken
-// (../on-chain/aiken.toml). Bump the two together.
-//
-// The protocol's Settings instance, driven through @contracts-library/meshjs
-// (beta). It holds one value, `{ pause_protocol: Bool }`, that the gift card's
-// `redeem` validator reads. Changing it takes two transactions: `propose` writes
-// the new value as pending, and `apply` makes it current once `applyDelay` ms
-// have passed since the proposal's validity window closed. The library gives
-// each transaction as Mesh `TxBuilder` parts; this module builds them, the same
-// way ./contract.ts builds the gift-card transactions.
-//
-// Like ./contract.ts, this module has no Node-only dependencies.
-
-/**
- * How long a propose transaction stays valid. It must outlast block production
- * (about 20 s on public networks) plus submission; apply waits for it to end.
- */
+/** How long a proposal transaction stays valid. */
 export const PROPOSE_TTL_MS = 180_000;
 
-/**
- * The chain's "now": the latest block's time (POSIX ms). Validity ranges built
- * from it never start ahead of the slot the node checks them against, as the
- * local clock can while the next block is pending.
- */
+/** The chain's current time (POSIX ms), from its latest block. */
 export async function chainTime(fetcher: IFetcher): Promise<number> {
   const block = await fetcher.get("blocks/latest");
   return Number(block.time) * 1000;
 }
 
-/**
- * Everything needed to re-derive a Settings instance: its one-shot seed UTxO,
- * the key that may propose and apply changes, and the apply delay. Persist it
- * (see `saveDeployment` in ./node.ts); gift cards are bound to it.
- */
+/** The chain's latest slot. */
+export async function chainSlot(fetcher: IFetcher): Promise<number> {
+  const block = await fetcher.get("blocks/latest");
+  return Number(block.slot);
+}
+
+/** What identifies a settings instance: everything its script is applied to. */
 export type SettingsDeployment = {
   seedUtxo: { txHash: string; outputIndex: number };
-  /** Payment key hash allowed to propose and apply changes. */
   authKeyHash: string;
-  /** Minimum ms between a proposal's validity window and its apply. */
   applyDelay: number;
 };
 
-/** The current value and any pending proposal. */
-export type SettingsState = {
-  paused: boolean;
-  pending: { paused: boolean; applyAfter: number } | null;
-};
-
-/** The contracts-library parameters of a deployment. */
-export function settingsParams(deployment: SettingsDeployment): SettingsParams {
+function paramsFor(deployment: SettingsDeployment): SettingsParams {
   const auth = { kind: "key", hash: deployment.authKeyHash } as const;
   return {
     seedUtxo: deployment.seedUtxo,
@@ -89,20 +79,15 @@ export function settingsParams(deployment: SettingsDeployment): SettingsParams {
   };
 }
 
-/**
- * The parameterised settings script. The typed variant only accepts values
- * shaped `Constr(0, [_])`, which `ProtocolSettings` is.
- */
-export function settingsScriptFor(deployment: SettingsDeployment) {
-  return settingsTypedScript(settingsParams(deployment));
+export function protocolScriptFor(deployment: SettingsDeployment) {
+  return settingsTypedScript(paramsFor(deployment));
 }
 
-/** The settings NFT and address the gift card's `redeem` validator reads. */
-export function settingsRefFor(
-  deployment: SettingsDeployment,
-  networkId: number,
-): SettingsRef {
-  const script = settingsScriptFor(deployment);
+export function walletConfigScriptFor(deployment: SettingsDeployment) {
+  return settingsScript(paramsFor(deployment));
+}
+
+function refFor(script: PlutusScript, networkId: number): SettingsRef {
   return {
     policyId: resolveScriptHash(script.code, script.version),
     tokenName: SETTINGS_TOKEN_NAME,
@@ -110,195 +95,192 @@ export function settingsRefFor(
   };
 }
 
-/**
- * `ProtocolSettings { pause_protocol }` as Plutus data: `Constr 0 [Bool]`,
- * where `False` is `Constr 0 []` and `True` is `Constr 1 []`.
- */
-export function protocolSettingsData(paused: boolean): Data {
-  return mConStr0([paused ? mConStr1([]) : mConStr0([])]);
+export function protocolRefFor(deployment: SettingsDeployment, networkId: number): SettingsRef {
+  return refFor(protocolScriptFor(deployment), networkId);
 }
 
-type PlutusJson = {
-  constructor?: number | bigint;
-  fields?: PlutusJson[];
-  int?: number | bigint;
+export function walletConfigRefFor(deployment: SettingsDeployment, networkId: number): SettingsRef {
+  return refFor(walletConfigScriptFor(deployment), networkId);
+}
+
+/**
+ * The wallet config's address from its policy alone, as a facility records
+ * it: a settings instance lives at its own script's enterprise address.
+ */
+export function walletConfigAddress(policyId: string, networkId: number): string {
+  return serializeAddressObj(
+    {
+      constructor: 0,
+      fields: [{ constructor: 1, fields: [{ bytes: policyId }] }, { constructor: 1, fields: [] }],
+    } as never,
+    networkId,
+  );
+}
+
+export type ProtocolState = {
+  params: ProtocolParams;
+  pending: { params: ProtocolParams; applyAfter: number } | null;
 };
 
-/**
- * A Plutus constructor index, or null for any other value. Every JS object
- * inherits a `constructor` property, so check its type, not its presence.
- */
-function constrIndex(value: PlutusJson | undefined): number | null {
-  const index = value?.constructor;
-  return typeof index === "number" || typeof index === "bigint" ? Number(index) : null;
-}
-
-function decodePaused(value: PlutusJson | undefined): boolean {
-  const flag = constrIndex(value?.fields?.[0]);
-  if (constrIndex(value) !== 0 || (flag !== 0 && flag !== 1)) {
-    throw new Error("Settings value is not a ProtocolSettings record");
-  }
-  return flag === 1;
-}
-
-/** Plutus `Option`: `Constr 0 [x]` is Some(x), `Constr 1 []` is None. */
 function decodeOption(value: PlutusJson | undefined): PlutusJson | null {
-  return constrIndex(value) === 0 ? (value?.fields?.[0] ?? null) : null;
+  return Number(value?.constructor) === 0 ? (value?.fields?.[0] ?? null) : null;
 }
 
-/** Decode the Settings UTxO's inline datum. */
-export function decodeSettings(datumCbor: string): {
-  state: SettingsState;
-  datum: SettingsDatum;
-} {
+export function decodeProtocolSettings(
+  datumCbor: string,
+  networkId: number,
+): { state: ProtocolState; datum: SettingsDatum } {
   const json = deserializeDatum<PlutusJson>(datumCbor);
   const [current, next, nextApply] = json.fields ?? [];
-  const paused = decodePaused(current);
+  const params = protocolParamsFromJson(current!, networkId);
   const nextValue = decodeOption(next);
   const nextApplyValue = decodeOption(nextApply);
   const pending =
     nextValue && nextApplyValue?.int !== undefined
-      ? { paused: decodePaused(nextValue), applyAfter: Number(nextApplyValue.int) }
+      ? {
+          params: protocolParamsFromJson(nextValue, networkId),
+          applyAfter: Number(nextApplyValue.int),
+        }
       : null;
   return {
-    state: { paused, pending },
+    state: { params, pending },
     datum: {
-      current: protocolSettingsData(paused),
-      next: pending ? protocolSettingsData(pending.paused) : null,
+      current: protocolParamsToData(params),
+      next: pending ? protocolParamsToData(pending.params) : null,
       nextApply: pending ? pending.applyAfter : null,
     },
   };
 }
 
-/** The payment key hash behind a change address. */
-function paymentKeyHash(address: string): string {
+export function paymentKeyHash(address: string): string {
   const { pubKeyHash } = deserializeAddress(address);
   if (!pubKeyHash) throw new Error("The wallet's change address has no payment key");
   return pubKeyHash;
 }
 
 export type SettingsInput = {
-  /**
-   * Reads chain state (UTxOs, protocol parameters, cost models) and submits.
-   * Give the wallet the same provider object (see `GiftCardProvider`).
-   */
-  provider: GiftCardProvider;
-  /** The wallet that pays, signs, and holds the key that may change Settings. */
+  provider: ChainProvider;
   wallet: TxWallet;
-  /**
-   * "preview", "preprod", "mainnet", or a devnet's `customNetwork(...)` (see
-   * `resolveNetwork` in ./node.ts). Its slot clock turns the propose/apply
-   * validity ranges into slots, and the local evaluator runs the scripts on it.
-   */
   network: NetworkInput;
 };
 
-/**
- * Build the transaction that launches a new Settings instance owned by the
- * wallet's key: it spends a wallet UTxO as the one-shot seed, mints the settings
- * NFT and locks it with `{ pause_protocol: paused }`. Returns the built, UNSIGNED
- * transaction (`await built.sign()` then `await built.submit()`) and the
- * deployment to persist once it is submitted.
- */
-export async function launchSettings(
-  input: SettingsInput & { applyDelay?: number; paused?: boolean },
+const networkIdOf = (network: NetworkInput): 0 | 1 =>
+  networkConfig(network).networkId === 1 ? 1 : 0;
+
+async function launch(
+  input: SettingsInput,
+  current: ReturnType<typeof protocolParamsToData>,
+  scriptFor: (d: SettingsDeployment) => PlutusScript,
+  applyDelay: number,
 ): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
   const builder = new TxBuilder({ network: input.network, provider: input.provider });
   const { utxos, changeAddress } = await builder.readPayer(input.wallet);
   const seed = utxos[0];
   if (seed === undefined) throw new Error("No UTxOs found in wallet");
-
   const authKeyHash = paymentKeyHash(changeAddress);
   const deployment: SettingsDeployment = {
     seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
     authKeyHash,
-    applyDelay: input.applyDelay ?? 0,
+    applyDelay,
   };
-
   const parts = launchParts({
-    script: settingsScriptFor(deployment),
+    script: scriptFor(deployment),
     seedUtxo: toMeshUtxo(seed),
-    datum: {
-      current: protocolSettingsData(input.paused ?? false),
-      next: null,
-      nextApply: null,
-    },
+    datum: { current, next: null, nextApply: null },
     applyAuth: { kind: "key", hash: authKeyHash },
-    networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
+    networkId: networkIdOf(input.network),
+    // Room for a larger datum than the library's default sizing assumes.
+    minUtxoLovelace: SETTINGS_LOVELACE,
   });
   const built = await builder.build(parts, { payer: input.wallet });
   return { built, deployment };
 }
 
-/** A launched Settings instance: read it, propose a change, apply it. */
+/** Launch the protocol settings, owned by the payer's key. */
+export function launchProtocol(
+  input: SettingsInput & { params: ProtocolParams; applyDelay?: number },
+) {
+  return launch(input, protocolParamsToData(input.params), protocolScriptFor, input.applyDelay ?? 0);
+}
+
+/**
+ * Launch a borrower's wallet config: who must sign the smart wallet's spends.
+ * Defaults to the payer's key alone (1-of-1).
+ */
+export async function launchWalletConfig(
+  input: SettingsInput & { members?: string[]; threshold?: number },
+): Promise<{ built: BuiltTx; deployment: SettingsDeployment; ref: SettingsRef }> {
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const { changeAddress } = await builder.readPayer(input.wallet);
+  const members = input.members ?? [paymentKeyHash(changeAddress)];
+  const result = await launch(
+    input,
+    walletConfigToData({ members, threshold: input.threshold ?? 1 }),
+    walletConfigScriptFor,
+    0,
+  );
+  return {
+    ...result,
+    ref: walletConfigRefFor(result.deployment, networkIdOf(input.network)),
+  };
+}
+
+/** A launched protocol settings instance: read it, propose a change, apply it. */
 export class ProtocolSettings {
   readonly ref: SettingsRef;
   private readonly input: SettingsInput;
   private readonly deployment: SettingsDeployment;
   private readonly builder: TxBuilder;
+  private readonly networkId: number;
 
   constructor(input: SettingsInput & { deployment: SettingsDeployment }) {
     this.input = input;
     this.deployment = input.deployment;
-    this.ref = settingsRefFor(input.deployment, networkConfig(input.network).networkId);
+    this.networkId = networkIdOf(input.network);
+    this.ref = protocolRefFor(input.deployment, this.networkId);
     this.builder = new TxBuilder({ network: input.network, provider: input.provider });
   }
 
-  /** The Settings UTxO and its decoded datum. */
-  async fetch(): Promise<{ utxo: UTxO; state: SettingsState; datum: SettingsDatum }> {
+  async fetch(): Promise<{ utxo: UTxO; state: ProtocolState; datum: SettingsDatum }> {
     const utxo = await findSettingsUtxo(this.input.provider, this.ref);
     if (utxo === undefined) {
       throw new Error(
-        `Settings UTxO not found at ${this.ref.address}. ` +
-          "Launch it first (`just settings-init`).",
+        `Protocol settings not found at ${this.ref.address}. Launch them first (\`just protocol-init\`).`,
       );
     }
-    return { utxo, ...decodeSettings(utxo.output.plutusData!) };
+    return { utxo, ...decodeProtocolSettings(utxo.output.plutusData!, this.networkId) };
   }
 
-  /** The current value and any pending proposal. */
-  async read(): Promise<SettingsState> {
+  async read(): Promise<ProtocolState> {
     return (await this.fetch()).state;
   }
 
-  /**
-   * Build the transaction that proposes `{ pause_protocol: paused }`, valid
-   * from `now` (default: the chain's). Returns the built, UNSIGNED transaction
-   * and the earliest time (POSIX ms) it can be applied.
-   */
-  async proposePaused(
-    paused: boolean,
+  /** Propose new params. Returns the unsigned tx and when it can be applied. */
+  async propose(
+    update: Partial<ProtocolParams>,
     now?: number,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
     const validFrom = now ?? (await chainTime(this.input.provider));
-    const { utxo, datum } = await this.fetch();
-    const timing = {
-      validFrom,
-      applyDelay: this.deployment.applyDelay,
-      ttlMs: PROPOSE_TTL_MS,
-    };
+    const { utxo, datum, state } = await this.fetch();
+    const timing = { validFrom, applyDelay: this.deployment.applyDelay, ttlMs: PROPOSE_TTL_MS };
     const parts = proposeParts({
       ...timing,
-      script: settingsScriptFor(this.deployment),
+      script: protocolScriptFor(this.deployment),
       settingsUtxo: utxo,
       datum,
-      newValue: protocolSettingsData(paused),
+      newValue: protocolParamsToData({ ...state.params, ...update }),
       proposeAuth: { kind: "key", hash: this.deployment.authKeyHash },
     });
     const built = await this.builder.build(parts, { payer: this.input.wallet });
     return { built, applyAfter: proposalTiming(timing).nextApply };
   }
 
-  /**
-   * Build the transaction that makes the pending proposal current, valid from
-   * `now` (default: the chain's). Fails if there is none, or if that time has
-   * not reached its `applyAfter`. Returns the built, UNSIGNED transaction.
-   */
+  /** Make the pending proposal current. */
   async apply(now?: number): Promise<BuiltTx> {
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, datum } = await this.fetch();
     const parts = applyParts({
-      script: settingsScriptFor(this.deployment),
+      script: protocolScriptFor(this.deployment),
       settingsUtxo: utxo,
       datum,
       validFrom,

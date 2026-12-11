@@ -1,7 +1,7 @@
 {
   "name": "bollard-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for bollard — importable as a library",
+  "description": "Bollard client: covenant credit facilities on the contracts-library smart wallet (MeshJS)",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

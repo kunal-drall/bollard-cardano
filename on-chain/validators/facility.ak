@@ -211,6 +211,7 @@ fn validate_open(
     out.reference_script == None,
     only_expected_assets(out.value, policy, id, d),
     d.status == Open,
+    d.seed == seed,
     d.paid == 0,
     d.funded_at == 0,
     !d.wallet_closed,

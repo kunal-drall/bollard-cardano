@@ -14,9 +14,10 @@ use bollard/types.{
   Burn, Cancel, Claim, Create, Defaulted, FacilityDatum, Finish, Foreclose, Fund,
   MarkDefault, Release, Repaid, Repay,
 }
+use bollard/utils
 use cardano/address
 use cardano/assets
-use cardano/transaction.{Input, Output, Transaction}
+use cardano/transaction.{Input, Output, OutputReference, Transaction}
 use facility
 
 fn run(d: FacilityDatum, redeemer, t: Transaction) -> Bool {
@@ -91,6 +92,14 @@ test create_fails_without_payees() fail {
   run_mint(
     Create { seed: seed() },
     open_tx(FacilityDatum { ..open_datum(), payees: [] }, False),
+  )
+}
+
+test create_fails_with_wrong_seed_in_datum() fail {
+  let other = OutputReference { transaction_id: #"0123", output_index: 0 }
+  run_mint(
+    Create { seed: seed() },
+    open_tx(FacilityDatum { ..open_datum(), seed: other }, False),
   )
 }
 
@@ -591,4 +600,19 @@ test junk_utxo_is_unspendable() fail {
 // Silence unused-import warnings for fixtures only some tests need.
 test fixtures_consistent() {
   facility_input(open_datum(), 0).output.address.stake_credential != None && stake_pkh != #""
+}
+
+// ================================================================ Test vector
+
+/// The off-chain code derives the same id (see `off-chain/src/bollard.test.ts`).
+test facility_id_matches_off_chain_vector() {
+  let tx_hash = #"abababababababababababababababababababababababababababababababab"
+  and {
+    utils.facility_id(
+      OutputReference { transaction_id: tx_hash, output_index: 7 },
+    ) == #"ff2ffa1a997f44827ff071fcbe4be3f92883c4110d271d62c670461a357dec36",
+    utils.facility_id(
+      OutputReference { transaction_id: tx_hash, output_index: 300 },
+    ) == #"98c4a4b5684c97aa8739d71fd193f330ad94f68c8690d72eb523eeba2f890fc0",
+  }
 }

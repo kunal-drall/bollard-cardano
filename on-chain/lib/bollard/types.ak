@@ -27,6 +27,12 @@ pub type FacilityDatum {
   /// The borrower's smart-wallet script hash: its payment credential and the
   /// policy of its NFT, which is named after the facility id.
   wallet: ScriptHash,
+  /// The UTxO spent to open the facility; its hash is the facility id.
+  seed: OutputReference,
+  /// Policy of the borrower's wallet config (a contracts-library settings
+  /// instance). Not checked on-chain: lenders use it with `seed` to rebuild
+  /// the wallet's script hash off-chain and compare it with `wallet`.
+  wallet_config: PolicyId,
   /// The asset lent and repaid (`""`/`""` for ADA).
   loan_policy: PolicyId,
   loan_name: AssetName,

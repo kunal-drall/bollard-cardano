@@ -1,0 +1,123 @@
+// Every script a facility involves, rebuilt from public data. The facility
+// script is shared; the wallet admin, smart wallet and covenant are derived
+// from the facility's seed, so anyone can recompute (and so verify) them.
+
+import {
+  applyParamsToScript,
+  type PlutusScript,
+  resolveScriptHash,
+  serializeAddressObj,
+  serializePlutusScript,
+} from "@meshsdk/core";
+import {
+  SETTINGS_TOKEN_NAME,
+  smartWalletScript,
+  smartWalletScriptAddress,
+  type WalletDatum,
+} from "@contracts-library/meshjs";
+import { type Credential, credentialToData, facilityId, type OutRef } from "./codec.js";
+import { type BollardCode, LANGUAGE_VERSION } from "./contract.js";
+
+const v3 = (code: string): PlutusScript => ({ code, version: LANGUAGE_VERSION });
+
+export const scriptHash = (s: PlutusScript): string => resolveScriptHash(s.code, s.version);
+
+export const scriptAddress = (s: PlutusScript, networkId: number): string =>
+  serializePlutusScript(s, undefined, networkId).address;
+
+/** An enterprise address for a credential (where tagged refunds go). */
+export function credentialAddress(c: Credential, networkId: number): string {
+  return serializeAddressObj(
+    {
+      constructor: 0,
+      fields: [
+        { constructor: c.kind === "key" ? 0 : 1, fields: [{ bytes: c.hash }] },
+        { constructor: 1, fields: [] },
+      ],
+    } as never,
+    networkId,
+  );
+}
+
+/** `facility(settings_policy, settings_token_name)`: mint policy and address. */
+export function facilityScript(
+  code: BollardCode,
+  protocol: { policyId: string; tokenName: string },
+): PlutusScript {
+  return v3(applyParamsToScript(code.facility, [protocol.policyId, protocol.tokenName], "Mesh"));
+}
+
+export function walletAdminScript(code: BollardCode, facilityPolicy: string, id: string): PlutusScript {
+  return v3(applyParamsToScript(code.walletAdmin, [facilityPolicy, id], "Mesh"));
+}
+
+export function covenantScript(
+  code: BollardCode,
+  walletHash: string,
+  id: string,
+  facilityPolicy: string,
+): PlutusScript {
+  return v3(
+    applyParamsToScript(
+      code.covenant,
+      [credentialToData({ kind: "script", hash: walletHash }), id, facilityPolicy, id],
+      "Mesh",
+    ),
+  );
+}
+
+export type FacilityScripts = {
+  id: string;
+  seed: OutRef;
+  walletConfig: string;
+  admin: PlutusScript;
+  adminHash: string;
+  wallet: PlutusScript;
+  walletHash: string;
+  walletAddress: string;
+  walletUnit: string;
+  covenant: PlutusScript;
+  covenantHash: string;
+  /** The datum the wallet must hold: the covenant as its only spender. */
+  walletDatum: WalletDatum;
+};
+
+/**
+ * Rebuild a facility's per-facility scripts. `walletConfig` is the policy of
+ * the borrower's wallet-config settings instance (members and threshold).
+ */
+export function facilityScripts(
+  code: BollardCode,
+  facilityPolicy: string,
+  seed: OutRef,
+  walletConfig: string,
+  networkId: number,
+): FacilityScripts {
+  const id = facilityId(seed);
+  const admin = walletAdminScript(code, facilityPolicy, id);
+  const adminHash = scriptHash(admin);
+  const wallet = smartWalletScript({
+    seedUtxo: seed,
+    settingsPolicy: walletConfig,
+    settingsTokenName: SETTINGS_TOKEN_NAME,
+    walletTokenName: id,
+    admin: { kind: "script", hash: adminHash },
+  });
+  const walletHash = scriptHash(wallet);
+  const covenant = covenantScript(code, walletHash, id, facilityPolicy);
+  const covenantHash = scriptHash(covenant);
+  return {
+    id,
+    seed,
+    walletConfig,
+    admin,
+    adminHash,
+    wallet,
+    walletHash,
+    walletAddress: smartWalletScriptAddress(wallet, networkId),
+    walletUnit: walletHash + id,
+    covenant,
+    covenantHash,
+    walletDatum: { spenders: [{ scriptHash: covenantHash, data: 0 }], depositors: [] },
+  };
+}

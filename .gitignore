@@ -30,3 +30,8 @@ on-chain/plutus.json
 devnet/.yaci-devnet.log
 devnet/logs/
 devnet/yaci-cli.history
+
+# Local deployments and per-borrower state (public networks' deployments are committed)
+deployments/devnet.json
+off-chain/.wallet-config.*.json
+off-chain/.env.local
