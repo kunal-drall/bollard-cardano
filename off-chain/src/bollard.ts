@@ -92,6 +92,12 @@ export const TOKEN_OUTPUT_LOVELACE = 1_500_000n;
 /** How long built transactions stay valid by default. */
 export const DEFAULT_TTL_MS = 10 * 60_000;
 /**
+ * The same on a custom network (a devnet): the ledger refuses validity bounds
+ * past its forecast horizon, which on a devnet with short epochs is only a
+ * few minutes (36 hours on preprod and mainnet).
+ */
+export const DEVNET_TTL_MS = 2 * 60_000;
+/**
  * A Fund transaction's validity window. The loan clock starts at its upper
  * bound (the validator cannot know when inside the window the transaction
  * landed, and taking the end never backdates the schedule against the
@@ -190,6 +196,8 @@ export class Bollard {
   readonly facilityRef?: OutRef;
   private readonly wallet?: TxWallet;
   private readonly builder: TxBuilder;
+  /** How long built transactions stay valid (the borrower's payments, repayments). */
+  private readonly ttlMs: number;
 
   constructor(input: BollardInput) {
     this.provider = input.provider;
@@ -202,6 +210,7 @@ export class Bollard {
     this.facilityHash = scriptHash(this.facility);
     this.facilityAddress = scriptAddress(this.facility, this.networkId);
     this.builder = new TxBuilder({ network: input.network, provider: input.provider });
+    this.ttlMs = typeof input.network === "object" ? DEVNET_TTL_MS : DEFAULT_TTL_MS;
     this.facilityRef = input.facilityRef;
   }
 
@@ -731,7 +740,7 @@ export class Bollard {
     ]);
     if (params.paused) throw new Error("The protocol is paused");
     const fee = originationFee(d.principal, params.feeBps);
-    const bound = this.upperBound(until ?? now + FUND_TTL_MS);
+    const bound = this.upperBound(until ?? now + Math.min(FUND_TTL_MS, this.ttlMs));
     const next: FacilityDatum = {
       ...d,
       lender: me.credential,
@@ -777,7 +786,7 @@ export class Bollard {
     const d = f.datum;
     const unit = loanUnit(d);
     const [walletUtxo, now, me] = await Promise.all([this.walletUtxo(f), this.now(), this.me()]);
-    let until = now + DEFAULT_TTL_MS;
+    let until = now + this.ttlMs;
     if (d.status === "active") {
       const due = Number(dueAt(d, d.paid + 1n));
       if (now >= due) throw new Error("An instalment is due: repay it before spending");
@@ -816,7 +825,7 @@ export class Bollard {
     ];
     if (from === "wallet") {
       const [walletUtxo, now, me] = await Promise.all([this.walletUtxo(f), this.now(), this.me()]);
-      let until = now + DEFAULT_TTL_MS;
+      let until = now + this.ttlMs;
       if (next.status === "active") until = Math.min(until, Number(dueAt(next, paid + 1n)) - 1);
       const keeps = adjust(walletUtxo.output.amount, unit, -d.installment);
       parts.push(await this.walletSpend(f, walletUtxo, signers ?? [me.keyHash], keeps, until));
