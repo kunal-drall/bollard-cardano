@@ -73,6 +73,8 @@ FacilityDatum {
   borrower: Credential,
   lender: Option<Credential>,     -- fixed at Open (bilateral) or set by Fund
   wallet: ScriptHash,             -- smart wallet script hash (payment credential = NFT policy)
+  seed: OutputReference,          -- the UTxO spent at Open; facility_id = blake2b_256(cbor(seed))
+  wallet_config: PolicyId,        -- policy of the borrower's WalletConfig settings UTxO
   loan_policy: PolicyId, loan_name: AssetName,
   principal: Int,                 -- amount lent
   installment: Int,               -- amount due each period
@@ -92,6 +94,11 @@ outstanding = (n - paid) * installment
 Interest is implied: `n * installment - principal`. The validator requires
 `n * installment >= principal`.
 
+`seed` and `wallet_config` are never read by the validators after Open. They
+are recorded so that anyone can rebuild the wallet script from public data:
+the smart wallet is parameterised by the seed, its settings token and its
+admin, and a lender needs all three to check the wallet (§8).
+
 ## 5. Transactions
 
 Every transaction that continues a facility outputs exactly one UTxO carrying
@@ -102,7 +109,7 @@ ADA, the beacon and the loan asset.
 | Tx | Facility redeemer | Who | Rules |
 | --- | --- | --- | --- |
 | **Prepare** | n/a | borrower | Registers the `wallet_admin(facility_policy, facility_id)` stake credential. This needs a transaction of its own, because the admin must be registered before the wallet mint can invoke it. |
-| **Open** | mint `Create{seed}` | borrower | Spends `seed` and mints the beacon. Creates the facility (`Open`, `paid 0`, `funded_at 0`, `wallet_closed False`) and, in the same transaction, the smart wallet (NFT `facility_id`, `spenders = [covenant ↦ 0]`, `depositors = []`), and registers `covenant`. Not paused; terms valid (`principal`, `installment`, `n`, `interval > 0`, `n*installment ≥ principal`, `grace ≥ min_grace_ms`); `payees` non-empty; the wallet NFT `(wallet, facility_id)` is minted in this transaction. |
+| **Open** | mint `Create{seed}` | borrower | Spends `seed` and mints the beacon. Creates the facility (`Open`, `d.seed = seed`, `paid 0`, `funded_at 0`, `wallet_closed False`) and, in the same transaction, the smart wallet (NFT `facility_id`, `spenders = [covenant ↦ 0]`, `depositors = []`), and registers `covenant`. Not paused; terms valid (`principal`, `installment`, `n`, `interval > 0`, `n*installment ≥ principal`, `grace ≥ min_grace_ms`); `payees` non-empty; the wallet NFT `(wallet, facility_id)` is minted in this transaction. |
 | **Fund** | `Fund{lender}` | lender | `Open → Active`. Not paused. `fee = principal * min(fee_bps, 200) / 10000`. The wallet is spent with `Deposit` and its loan-asset balance rises by at least `principal - fee`. When `fee > 0`, an output at `treasury`, tagged with inline datum `facility_id`, carries at least `fee`. `funded_at` is the finite validity **upper** bound. If `lender` was fixed at Open, the redeemer must match it. |
 | **Spend** | n/a (wallet `Spend`) | borrower | `covenant` rules (§6). The facility is a reference input. |
 | **Repay** | `Repay` | anyone | `Active`. The facility gains at least `installment` of the loan asset; `paid + 1`, and `Repaid` once `paid = n`. A late repayment is accepted until someone marks the default. |
@@ -124,6 +131,23 @@ one of these holds:
 Every one of those facility redeemers requires the wallet NFT to be burned, so
 an active loan's wallet can never be reconfigured (`UpdatePermissions`) or
 closed outside these paths.
+
+### Reference script
+
+The facility validator is too large to include in every transaction (with
+the smart wallet and the other scripts, an Open would exceed the 16 KB limit).
+Each deployment publishes it once as a reference script, in an output at the
+facility address with no beacon and no datum. The facility spend handler
+requires a datum and exactly one beacon, so that output can never be spent and
+the reference cannot be removed. Its location is `facilityRef` in
+`deployments/<network>.json`.
+
+### Minimum ADA
+
+The library's `walletMintParts` puts 1.5 ADA in a new wallet output. A wallet
+output with Bollard's datum (one spender) needs more, so Bollard builds the
+wallet mint itself with 2 ADA. The facility output holds 3 ADA, which stays
+with it until Finish or Cancel returns it.
 
 ## 6. Covenant (delegated spender, runs on every wallet `Spend`)
 
@@ -180,8 +204,18 @@ it put in, without listing its address.
 
 On-chain, the facility cannot recompute the hash of a parameterised script.
 So **before funding, the lender's client re-derives** the wallet script hash
-(seed, borrower settings, `facility_id`, admin = `wallet_admin(policy, id)`)
-and the covenant hash. It then checks that the on-chain wallet carries
-`spenders = [covenant ↦ 0]` and `depositors = []`. `Fund` in the off-chain
-library runs this check and refuses to build otherwise. See
+from the datum's `seed` and `wallet_config`, with admin =
+`wallet_admin(facility_policy, facility_id)`, and the covenant hash. It then
+checks:
+
+1. the facility is `Open`;
+2. `d.wallet` equals the re-derived wallet hash;
+3. the on-chain wallet carries `spenders = [covenant ↦ 0]` and
+   `depositors = []`;
+4. the borrower's `WalletConfig` UTxO exists under `d.wallet_config`;
+5. `n * installment >= principal`;
+6. `payees` is non-empty.
+
+`Bollard.verify` returns these checks. The CLI's `fund` and the app's Fund
+button refuse to proceed unless all of them pass. See
 [`threat-model.md`](threat-model.md).

@@ -9,8 +9,8 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Conventions
 
-- One document per protocol or feature (e.g. `giftcard.md`). Add new ones next
-  to it and list them below.
+- One document per protocol or feature. Add new ones next to the others and
+  list them below.
 - Each document describes **actors**, **assets**, **validators** (parameters,
   datum, redeemer, and the rules they enforce), **transactions** (inputs,
   outputs, mint), and the **invariants** the protocol must keep.
@@ -21,5 +21,8 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
-- [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+- [`bollard.md`](bollard.md): the Bollard protocol (actors, settings, assets,
+  datum, every transaction, the covenant, invariants, and the lender's
+  off-chain checks).
+- [`threat-model.md`](threat-model.md): what Bollard protects against, what
+  it relies on, and its known limitations.
