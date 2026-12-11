@@ -138,7 +138,7 @@ export function App() {
       ) : !deployment ? (
         <Notice title="No deployment for this network">
           The app reads <code>deployments/{NETWORK}.json</code>, which is written by{" "}
-          <code>just -f off-chain/Justfile protocol-init</code>.
+          <code>just deploy</code>.
         </Notice>
       ) : client && deployment.scripts && client.facilityHash !== deployment.scripts.facilityHash ? (
         <Notice title="These validators are not the deployed ones">

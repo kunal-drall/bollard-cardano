@@ -7,23 +7,26 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&family=Overpass+Mono:wght@400;600&display=block" rel="stylesheet">
 <style>
-  /* Source of pitch/bollard-pitch.pdf. Print: see pitch/README.md. */
+  /* Source of pitch/bollard-pitch.pdf. Print: see pitch/README.md.
+     Same palette and type as the app (frontend/src/styles.css). */
   :root {
-    --asphalt: #1e2329;
-    --kerb: #e9ecef;
-    --plate: #ffffff;
-    --rule: #c5cbd3;
-    --muted: #59626e;
-    --amber: #f2a900;
-    --settled: #2e7d5b;
-    --breach: #c2362b;
+    --night: #0b0d10;
+    --asphalt: #14181d;
+    --asphalt-2: #1a1f25;
+    --line: #232a31;
+    --line-2: #2e3740;
+    --text: #ecf0f3;
+    --muted: #8c97a3;
+    --hivis: #d4ff3a;
+    --settled: #3ddc97;
+    --breach: #ff5d52;
   }
   @page { size: 1600px 900px; margin: 0; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--kerb); }
+  html, body { margin: 0; background: var(--night); }
   body {
     font-family: "Overpass", system-ui, sans-serif;
-    color: var(--asphalt);
+    color: var(--text);
     font-feature-settings: "tnum" 1;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
@@ -35,72 +38,111 @@
     position: relative;
     overflow: hidden;
     break-after: page;
-    background: var(--kerb);
+    background:
+      radial-gradient(900px 520px at 0% 0%, rgba(80, 110, 160, 0.10), transparent 70%),
+      var(--night);
     display: flex;
     flex-direction: column;
+    isolation: isolate;
   }
-  .slide.dark { background: var(--asphalt); color: var(--kerb); }
-  .slide.dark .muted { color: #a3acb7; }
+  .slide.glow::before {
+    content: ""; position: absolute; inset: 0 -40px 0 52%; z-index: -1;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 22px, rgba(212, 255, 58, 0.16) 22px 24px, transparent 24px 41px, rgba(212, 255, 58, 0.07) 41px 44px, transparent 44px 63px),
+      radial-gradient(60% 70% at 60% 55%, rgba(212, 255, 58, 0.20), transparent 70%);
+    -webkit-mask-image: radial-gradient(70% 70% at 55% 50%, #000 30%, transparent 75%);
+    mask-image: radial-gradient(70% 70% at 55% 50%, #000 30%, transparent 75%);
+  }
   h1, h2, h3, p { margin: 0; }
-  h1 { font-size: 104px; line-height: 0.98; font-weight: 800; letter-spacing: -0.035em; }
+  h1 { font-size: 90px; line-height: 0.98; font-weight: 800; letter-spacing: -0.035em; display: grid; gap: 0.06em; }
+  h1 .thin, h2 .thin { font-weight: 300; opacity: 0.78; }
   h2 { font-size: 60px; line-height: 1.05; font-weight: 800; letter-spacing: -0.025em; max-width: 22ch; }
   h3 { font-size: 26px; line-height: 1.2; font-weight: 700; }
   p, li { font-size: 25px; line-height: 1.45; }
   .lede { font-size: 32px; line-height: 1.35; max-width: 40ch; margin-top: 28px; }
   .muted { color: var(--muted); }
-  .mono { font-family: "Overpass Mono", monospace; }
+  .mono { font-family: "Overpass Mono", monospace; white-space: nowrap; }
   .foot {
-    position: absolute; left: 112px; right: 112px; bottom: 40px;
+    position: absolute; left: 112px; right: 112px; bottom: 36px;
     display: flex; justify-content: space-between; font-size: 16px; color: var(--muted);
   }
-  .dark .foot { color: #a3acb7; }
   .wordmark { display: inline-flex; align-items: center; gap: 14px; font-weight: 800; font-size: 34px; }
-  .cols { display: grid; grid-template-columns: repeat(var(--n, 2), 1fr); gap: 56px; margin-top: 56px; }
-  .rule-top { border-top: 2px solid var(--rule); padding-top: 22px; }
-  .dark .rule-top { border-top-color: #3d4650; }
+  .badge {
+    align-self: flex-start; display: inline-flex; align-items: center; gap: 10px;
+    margin-top: 84px; padding: 7px 18px; border-radius: 999px;
+    border: 1px solid var(--line-2); background: rgba(20, 24, 29, 0.7); font-size: 19px;
+  }
+  .badge i { width: 9px; height: 9px; border-radius: 50%; background: var(--hivis); box-shadow: 0 0 12px var(--hivis); }
+  .cols { display: grid; grid-template-columns: repeat(var(--n, 2), 1fr); gap: 28px; margin-top: 52px; }
+  .rule-top {
+    background: linear-gradient(180deg, var(--asphalt-2), var(--asphalt));
+    border: 1px solid var(--line); border-radius: 22px; padding: 30px 32px 32px;
+  }
+  .plain { background: none; border: 0; padding: 0; border-radius: 0; }
   .big { font-size: 92px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
-  .big small { font-size: 40px; font-weight: 700; }
-  .src { font-size: 15px; color: var(--muted); margin-top: 10px; line-height: 1.35; }
-  ol.steps { list-style: none; padding: 0; margin: 52px 0 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 28px; }
-  ol.steps li { font-size: 21px; line-height: 1.4; border-top: 6px solid var(--asphalt); padding-top: 18px; }
-  ol.steps li b { display: block; font-size: 26px; margin-bottom: 6px; }
-  ol.steps li .n { font-family: "Overpass Mono", monospace; font-size: 18px; color: var(--muted); display: block; margin-bottom: 8px; }
-  ol.steps li.amber { border-top-color: var(--amber); }
+  .big small { font-size: 40px; font-weight: 700; color: var(--muted); }
+  .big.hivis { color: var(--hivis); text-shadow: 0 0 28px rgba(212, 255, 58, 0.35); }
+  .src { font-size: 15px; color: var(--muted); margin-top: 12px; line-height: 1.35; }
+  ol.steps { list-style: none; padding: 0; margin: 48px 0 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; }
+  ol.steps li {
+    font-size: 20px; line-height: 1.42; color: var(--muted);
+    background: linear-gradient(180deg, var(--asphalt-2), var(--asphalt));
+    border: 1px solid var(--line); border-radius: 22px; padding: 24px 24px 26px;
+  }
+  ol.steps li b { display: block; font-size: 26px; margin-bottom: 8px; color: var(--text); }
+  ol.steps li .n {
+    display: inline-grid; place-items: center; width: 38px; height: 38px; margin-bottom: 16px;
+    border-radius: 50%; border: 1px solid var(--line-2);
+    font-family: "Overpass Mono", monospace; font-size: 17px; color: var(--text);
+  }
+  ol.steps li.amber { border-color: rgba(212, 255, 58, 0.45); box-shadow: 0 0 40px rgba(212, 255, 58, 0.10); }
+  ol.steps li.amber .n { background: var(--hivis); border-color: var(--hivis); color: var(--night); }
   table { border-collapse: collapse; width: 100%; font-size: 22px; }
-  th, td { text-align: left; padding: 11px 16px 11px 0; border-bottom: 1.5px solid var(--rule); vertical-align: top; }
-  th { font-weight: 700; font-size: 18px; color: var(--muted); }
+  th, td { text-align: left; padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+  th { font-weight: 600; font-size: 17px; color: var(--muted); }
   td.num, th.num { text-align: right; }
-  .dark th, .dark td { border-bottom-color: #3d4650; }
-  .dark th { color: #a3acb7; }
-  tr.total td { font-weight: 800; border-bottom: 3px solid var(--asphalt); }
-  .tag { display: inline-block; font-size: 16px; font-weight: 700; padding: 2px 10px; border-radius: 3px; background: var(--asphalt); color: var(--kerb); vertical-align: middle; }
-  .tag.new { background: var(--amber); color: var(--asphalt); }
-  .rules { list-style: none; padding: 0; margin: 48px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 36px 64px; }
-  .rules li { border-left: 6px solid var(--asphalt); padding-left: 24px; }
-  .rules li b { display: block; font-size: 28px; margin-bottom: 4px; }
-  .rules li.breach { border-left-color: var(--breach); }
+  tr.total td { font-weight: 800; border-bottom: 2px solid var(--text); }
+  .tag {
+    display: inline-block; font-size: 15px; font-weight: 700; padding: 3px 13px; border-radius: 999px;
+    border: 1px solid var(--line-2); color: var(--muted); vertical-align: middle;
+  }
+  .tag.new { background: var(--hivis); border-color: var(--hivis); color: var(--night); }
+  .rules { list-style: none; padding: 0; margin: 44px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .rules li {
+    background: linear-gradient(180deg, var(--asphalt-2), var(--asphalt));
+    border: 1px solid var(--line); border-radius: 22px; padding: 28px 32px;
+  }
+  .rules li b { display: flex; align-items: center; gap: 14px; font-size: 28px; margin-bottom: 8px; }
+  .rules li b::before {
+    content: ""; width: 12px; height: 12px; border-radius: 50%;
+    background: var(--hivis); box-shadow: 0 0 12px var(--hivis);
+  }
+  .rules li.breach { border-color: rgba(255, 93, 82, 0.4); }
+  .rules li.breach b::before { background: var(--breach); box-shadow: 0 0 12px var(--breach); }
   .assume { font-size: 16px; color: var(--muted); margin-top: auto; padding-top: 18px; line-height: 1.4; max-width: 120ch; }
   svg text { font-family: "Overpass", sans-serif; }
+  svg text:not([fill]) { fill: var(--text); }
 </style>
 </head>
 <body>
 
 <!-- 1. Title -->
-<section class="slide dark">
+<section class="slide glow">
   <span class="wordmark">
-    <svg viewBox="0 0 16 20" width="24" height="30" aria-hidden="true"><rect x="3" y="1" width="10" height="18" rx="5" fill="#e9ecef"/><rect x="3" y="5" width="10" height="3" fill="#f2a900"/></svg>
+    <svg viewBox="0 0 16 20" width="24" height="30" aria-hidden="true"><rect x="3" y="1" width="10" height="18" rx="5" fill="#d4ff3a"/><rect x="3" y="5" width="10" height="3" fill="#0b0d10"/></svg>
     Bollard
   </span>
-  <h1 style="margin-top: 120px; max-width: 14ch;">Loans that can only be spent on what they were for.</h1>
+  <span class="badge"><i></i>Covenant credit on Cardano</span>
+  <h1 style="margin-top: 32px;"><span class="thin">Loans that can only be spent</span><span>on what they were for.</span></h1>
   <p class="lede muted">Covenant credit facilities on Cardano, built on IOG's contracts-library smart wallet.</p>
   <svg viewBox="0 0 1376 120" width="1376" height="120" style="margin-top: auto;" aria-hidden="true">
-    <rect x="0" y="78" width="1376" height="16" rx="3" fill="#0f1215"/>
-    <line x1="10" x2="1366" y1="86" y2="86" stroke="#e9ecef" stroke-width="2" stroke-dasharray="18 14"/>
-    <g fill="#2e7d5b"><rect x="260" y="18" width="26" height="60" rx="13"/><rect x="560" y="18" width="26" height="60" rx="13"/></g>
-    <g fill="#ffffff"><rect x="260" y="34" width="26" height="9"/><rect x="560" y="34" width="26" height="9"/></g>
-    <rect x="860" y="18" width="26" height="60" rx="13" fill="#ffffff"/><rect x="860" y="34" width="26" height="9" fill="#f2a900"/>
-    <rect x="1160" y="18" width="26" height="60" rx="13" fill="none" stroke="#59626e" stroke-width="3"/>
-    <line x1="760" x2="760" y1="0" y2="100" stroke="#f2a900" stroke-width="4"/>
+    <rect x="0" y="78" width="1376" height="16" rx="3" fill="#1a1f25"/>
+    <line x1="10" x2="1366" y1="86" y2="86" stroke="#3a444f" stroke-width="2" stroke-dasharray="18 14"/>
+    <g fill="#3ddc97"><rect x="260" y="18" width="26" height="60" rx="13"/><rect x="560" y="18" width="26" height="60" rx="13"/></g>
+    <g fill="#0b0d10"><rect x="260" y="34" width="26" height="9"/><rect x="560" y="34" width="26" height="9"/></g>
+    <rect x="860" y="18" width="26" height="60" rx="13" fill="#ecf0f3"/><rect x="860" y="34" width="26" height="9" fill="#d4ff3a"/>
+    <rect x="1160" y="18" width="26" height="60" rx="13" fill="none" stroke="#3a444f" stroke-width="3"/>
+    <line x1="760" x2="760" y1="0" y2="100" stroke="#d4ff3a" stroke-width="16" opacity="0.18"/><line x1="760" x2="760" y1="0" y2="100" stroke="#d4ff3a" stroke-width="4"/>
   </svg>
   <div class="foot"><span>alwaystrue Cardano DevX Hackathon, December 2026</span><span>github.com/kunal-drall/bollard-cardano</span></div>
 </section>
@@ -130,7 +172,7 @@
 </section>
 
 <!-- 3. Insight -->
-<section class="slide dark">
+<section class="slide glow">
   <h2 style="max-width: 18ch;">Control the money, not the borrower.</h2>
   <p class="lede muted" style="max-width: 52ch;">A Bollard loan is paid into a smart wallet the borrower operates but cannot empty at will. The loan's terms run as a script on every payment out of it.</p>
   <div class="cols" style="--n: 3; margin-top: auto;">
@@ -152,17 +194,17 @@
     <li><span class="n">5</span><b>Settle</b>Repaid: the borrower releases the wallet. Missed past grace: anyone forecloses, and the lender gets what is owed.</li>
   </ol>
   <svg viewBox="0 0 1376 190" width="1376" height="190" style="margin-top: auto;" role="img" aria-label="Repayment schedule: one instalment paid, the next due, with a grace period after it">
-    <defs><pattern id="h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#c2362b" stroke-width="3" opacity="0.35"/></pattern></defs>
-    <rect x="0" y="104" width="1376" height="16" rx="3" fill="#1e2329"/>
-    <line x1="10" x2="1366" y1="112" y2="112" stroke="#e9ecef" stroke-width="2" stroke-dasharray="18 14"/>
-    <circle cx="40" cy="112" r="7" fill="#e9ecef" stroke="#1e2329" stroke-width="3"/>
-    <text x="40" y="156" font-size="18" fill="#59626e">funded</text>
+    <defs><pattern id="h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#ff5d52" stroke-width="3" opacity="0.45"/></pattern></defs>
+    <rect x="0" y="104" width="1376" height="16" rx="3" fill="#1a1f25"/>
+    <line x1="10" x2="1366" y1="112" y2="112" stroke="#3a444f" stroke-width="2" stroke-dasharray="18 14"/>
+    <circle cx="40" cy="112" r="7" fill="#ecf0f3" stroke="#0b0d10" stroke-width="3"/>
+    <text x="40" y="156" font-size="18" fill="#8c97a3">funded</text>
     <rect x="740" y="40" width="70" height="64" fill="url(#h)"/>
-    <g><rect x="427" y="40" width="26" height="64" rx="13" fill="#2e7d5b"/><rect x="427" y="58" width="26" height="9" fill="#fff"/><text x="440" y="30" font-size="18" font-weight="700" text-anchor="middle">350 paid</text><text x="440" y="156" font-size="18" fill="#59626e" text-anchor="middle">day 30</text></g>
-    <g><rect x="727" y="40" width="26" height="64" rx="13" fill="#fff" stroke="#1e2329" stroke-width="3"/><rect x="727" y="58" width="26" height="9" fill="#f2a900"/><text x="740" y="30" font-size="18" font-weight="700" text-anchor="middle">350 due</text><text x="740" y="156" font-size="18" fill="#59626e" text-anchor="middle">day 60</text></g>
-    <text x="740" y="180" font-size="18" fill="#c2362b" text-anchor="middle">+7 days grace</text>
-    <g><rect x="1027" y="40" width="26" height="64" rx="13" fill="#fff" stroke="#c5cbd3" stroke-width="3"/><rect x="1027" y="58" width="26" height="9" fill="#c5cbd3"/><text x="1040" y="30" font-size="18" font-weight="700" text-anchor="middle">350</text><text x="1040" y="156" font-size="18" fill="#59626e" text-anchor="middle">day 90</text></g>
-    <line x1="620" x2="620" y1="8" y2="128" stroke="#f2a900" stroke-width="4"/><text x="628" y="20" font-size="18" font-weight="800">now</text>
+    <g><rect x="427" y="40" width="26" height="64" rx="13" fill="#3ddc97"/><rect x="427" y="58" width="26" height="9" fill="#0b0d10"/><text x="440" y="30" font-size="18" font-weight="700" text-anchor="middle">350 paid</text><text x="440" y="156" font-size="18" fill="#8c97a3" text-anchor="middle">day 30</text></g>
+    <g><rect x="727" y="40" width="26" height="64" rx="13" fill="#ecf0f3"/><rect x="727" y="58" width="26" height="9" fill="#d4ff3a"/><text x="740" y="30" font-size="18" font-weight="700" text-anchor="middle">350 due</text><text x="740" y="156" font-size="18" fill="#8c97a3" text-anchor="middle">day 60</text></g>
+    <text x="740" y="180" font-size="18" fill="#ff5d52" text-anchor="middle">+7 days grace</text>
+    <g><rect x="1027" y="40" width="26" height="64" rx="13" fill="none" stroke="#3a444f" stroke-width="3"/><rect x="1027" y="58" width="26" height="9" fill="#3a444f"/><text x="1040" y="30" font-size="18" font-weight="700" text-anchor="middle">350</text><text x="1040" y="156" font-size="18" fill="#8c97a3" text-anchor="middle">day 90</text></g>
+    <line x1="620" x2="620" y1="8" y2="128" stroke="#d4ff3a" stroke-width="16" opacity="0.18"/><line x1="620" x2="620" y1="8" y2="128" stroke="#d4ff3a" stroke-width="4"/><text x="628" y="20" font-size="18" font-weight="800" fill="#d4ff3a">now</text>
   </svg>
   <div class="foot"><span>Bollard</span><span>How it works</span></div>
 </section>
@@ -199,7 +241,7 @@
 </section>
 
 <!-- 7. Go to market -->
-<section class="slide dark">
+<section class="slide">
   <h2 style="max-width: 20ch;">Sold through suppliers, funded by stablecoin holders.</h2>
   <div class="cols" style="--n: 3;">
     <div class="rule-top"><h3>Start with one supplier network</h3><p class="muted" style="margin-top: 10px;">A distributor of farm inputs, phones or building materials offers Bollard to its retailers at checkout. Every facility names that supplier as the payee.</p></div>
@@ -227,7 +269,7 @@
       </tbody>
     </table>
     <div>
-      <div class="big">≈$1.25</div>
+      <div class="big hivis">≈$1.25</div>
       <p style="margin-top: 14px;">of chain cost per facility at about $0.15 per ADA, paid by the borrower and lender in their own transactions. The protocol carries none of it.</p>
       <div class="big" style="margin-top: 44px;">$50</div>
       <p style="margin-top: 14px;">protocol revenue on a $5,000 facility at a 1% origination fee, taken in the funding transaction. Hosting and indexer costs per facility are cents.</p>
@@ -277,7 +319,7 @@
 </section>
 
 <!-- 10. Status and next -->
-<section class="slide dark">
+<section class="slide">
   <h2>Working today on preprod. Next: audit and a pilot.</h2>
   <div class="cols" style="--n: 2;">
     <div class="rule-top">
