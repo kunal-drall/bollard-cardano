@@ -68,3 +68,22 @@ export function credentialLabel(c: Credential, me?: string): string {
   if (me && c.kind === "key" && c.hash === me) return "You";
   return `${c.kind === "key" ? "Key" : "Script"} ${shortHash(c.hash)}`;
 }
+
+/** A transaction failure in words a person can act on. */
+export function explainError(e: unknown): string {
+  const m = e instanceof Error ? e.message : typeof e === "object" && e && "info" in e ? String((e as { info: unknown }).info) : String(e);
+  if (/script evaluation failed|evaluat(e|ion) (failed|error)|ValidationError/i.test(m)) {
+    return "a Bollard script rejected this transaction: the facility or covenant rules don't allow it";
+  }
+  if (/user declined|declined|rejected by user|user rejected|refused/i.test(m)) return "you declined to sign";
+  if (/collateral/i.test(m)) {
+    return "your wallet has no collateral set. Turn on collateral (about 5 test ADA) in its settings, then try again";
+  }
+  if (/insufficient|not enough|UTxO Balance|balance is too low|cannot cover/i.test(m)) {
+    return "your wallet doesn't hold enough test ADA or loan tokens for this transaction and its fee";
+  }
+  if (/timed out waiting/i.test(m)) {
+    return "the transaction was submitted but hasn't appeared in a block yet. Check the explorer, then refresh";
+  }
+  return m.length > 240 ? `${m.slice(0, 240)}…` : m;
+}

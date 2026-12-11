@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   credentialLabel,
   decodeAssetName,
+  explainError,
   formatAmount,
   formatDuration,
   parseAmount,
@@ -63,5 +64,20 @@ describe("names", () => {
     expect(shortHash("abc")).toBe("abc");
     expect(credentialLabel({ kind: "key", hash }, hash)).toBe("You");
     expect(credentialLabel({ kind: "script", hash })).toBe("Script ababab…ababab");
+  });
+});
+
+describe("errors", () => {
+  it("explains the failures people hit", () => {
+    expect(explainError(new Error("Tx script evaluation failed: covenant"))).toMatch(/rejected this transaction/);
+    expect(explainError({ code: 2, info: "user declined to sign tx" })).toBe("you declined to sign");
+    expect(explainError(new Error("No collateral found"))).toMatch(/collateral/);
+    expect(explainError(new Error("UTxO Balance Insufficient"))).toMatch(/enough test ADA/);
+    expect(explainError(new Error("timed out waiting for abc"))).toMatch(/explorer/);
+  });
+
+  it("passes other messages through, shortened", () => {
+    expect(explainError(new Error("boom"))).toBe("boom");
+    expect(explainError("x".repeat(300))).toHaveLength(241);
   });
 });
