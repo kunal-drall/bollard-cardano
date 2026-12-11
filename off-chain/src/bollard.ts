@@ -429,26 +429,33 @@ export class Bollard {
     return withdrawal.plutus({ script, redeemer: { data: mConStr0([]) }, amount });
   }
 
-  /** Whether a script's stake credential is registered. */
+  /**
+   * Whether a script's stake credential is registered. Blockfrost-style APIs
+   * (Blockfrost, Yaci Store) are read directly: Mesh counts an account as
+   * active whenever `active_epoch` is missing, which Yaci Store leaves out
+   * even for an account it has never seen. Without an answer, the credential
+   * is taken as unregistered, the normal case.
+   */
   private async isRegistered(script: PlutusScript): Promise<boolean> {
     const address = withdrawalScriptAddress(script, this.networkId);
-    // Blockfrost-style APIs (Blockfrost, Yaci Store) answer `active`, the
-    // registration state. Mesh's reading of them also counts an account as
-    // active when `active_epoch` is missing, so read the answer directly.
-    const raw = (this.provider as { get?: (path: string) => Promise<unknown> }).get;
-    if (typeof raw === "function") {
+    const get = (this.provider as { get?: (path: string) => Promise<unknown> }).get?.bind(this.provider);
+    if (!get) {
       try {
-        const data = await raw.call(this.provider, `accounts/${address}`);
-        if (data && typeof data === "object" && typeof (data as { active?: unknown }).active === "boolean") {
-          return (data as { active: boolean }).active;
-        }
+        return (await this.provider.fetchAccountInfo(address))?.active === true;
       } catch {
-        // Not that kind of API, or an account it has never seen.
+        return false;
       }
     }
     try {
-      const info = await this.provider.fetchAccountInfo(address);
-      return info?.active === true;
+      const account = (await get(`accounts/${address}`)) as { active?: unknown } | null;
+      if (typeof account?.active === "boolean") return account.active;
+    } catch {
+      return false; // An account the API has never seen.
+    }
+    try {
+      // The registration history, oldest first: the last action decides.
+      const history = (await get(`accounts/${address}/registrations`)) as { action?: string }[];
+      return Array.isArray(history) && history.at(-1)?.action === "registered";
     } catch {
       return false;
     }

@@ -139,10 +139,11 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
     const cfg = await launchWalletConfig({ provider, wallet: borrower.wallet, network });
     await send("launch the borrower's wallet config", async () => cfg.built);
     const prepared = await b.prepare();
-    const account = async (script: PlutusScript) =>
-      JSON.stringify(
-        await provider.get(`accounts/${withdrawalScriptAddress(script, 0)}`).catch((e: unknown) => String(e)),
-      ).slice(0, 300);
+    const account = async (script: PlutusScript) => {
+      const at = (path: string) => provider.get(path).catch((e: unknown) => String(e));
+      const address = withdrawalScriptAddress(script, 0);
+      return JSON.stringify([await at(`accounts/${address}`), await at(`accounts/${address}/registrations`)]).slice(0, 500);
+    };
     const s = facilityScripts(getBundledCode(), b.facilityHash, prepared.seed, cfg.ref.policyId, 0);
     log(`admin account before Prepare: ${await account(s.admin)}`);
     expect(prepared.built).toBeDefined();

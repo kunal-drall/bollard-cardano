@@ -122,6 +122,13 @@ export class Emulator implements IFetcher, ISubmitter {
     if (url === "blocks/latest") {
       return { slot: slotAt(this.network, this.now), time: Math.floor(this.now / 1000), height: 1 };
     }
+    // Blockfrost's account answer, as the client reads it.
+    const account = /^accounts\/([a-z0-9_]+)$/.exec(url);
+    if (account) {
+      const address = account[1]!;
+      const rewards = (this.rewards.get(address) ?? 0n).toString();
+      return { stake_address: address, active: this.registered.has(address), withdrawable_amount: rewards };
+    }
     throw new Error(`Emulator: GET ${url} is not supported`);
   }
 
