@@ -431,31 +431,25 @@ export class Bollard {
 
   /**
    * Whether a script's stake credential is registered. Blockfrost-style APIs
-   * (Blockfrost, Yaci Store) are read directly: Mesh counts an account as
-   * active whenever `active_epoch` is missing, which Yaci Store leaves out
-   * even for an account it has never seen. Without an answer, the credential
-   * is taken as unregistered, the normal case.
+   * are read directly: Mesh counts an account as active whenever
+   * `active_epoch` is missing, which Yaci Store leaves out even for an
+   * account it has never seen. Yaci Store reports no registration state at
+   * all, so there the credential is taken as unregistered, the normal case.
    */
   private async isRegistered(script: PlutusScript): Promise<boolean> {
     const address = withdrawalScriptAddress(script, this.networkId);
     const get = (this.provider as { get?: (path: string) => Promise<unknown> }).get?.bind(this.provider);
-    if (!get) {
+    if (get) {
       try {
-        return (await this.provider.fetchAccountInfo(address))?.active === true;
+        const account = (await get(`accounts/${address}`)) as { active?: unknown } | null;
+        if (account && typeof account === "object") return account.active === true;
       } catch {
-        return false;
+        // Not a Blockfrost-style API (Koios), or an account it has never seen.
       }
     }
     try {
-      const account = (await get(`accounts/${address}`)) as { active?: unknown } | null;
-      if (typeof account?.active === "boolean") return account.active;
-    } catch {
-      return false; // An account the API has never seen.
-    }
-    try {
-      // The registration history, oldest first: the last action decides.
-      const history = (await get(`accounts/${address}/registrations`)) as { action?: string }[];
-      return Array.isArray(history) && history.at(-1)?.action === "registered";
+      // Koios reports registration state correctly here.
+      return (await this.provider.fetchAccountInfo(address))?.active === true;
     } catch {
       return false;
     }
@@ -514,7 +508,7 @@ export class Bollard {
    * output: it puts a fixed 1.5 ADA there, which is just short of the minimum
    * once the datum lists a spender and the NFT has a 32-byte name.
    */
-  private async walletMint(s: FacilityScripts, seedUtxo: UTxO): Promise<PartEntry[]> {
+  private async walletMint(s: FacilityScripts, seedUtxo: UTxO, covenantRegistered?: boolean): Promise<PartEntry[]> {
     return [
       await this.invokeScript(s.admin),
       // The wallet mint needs the covenant registered here, with its witness.
@@ -523,7 +517,7 @@ export class Bollard {
       // The retry unregisters it and registers it again, which the covenant
       // allows when the same transaction re-registers it; the griefer's
       // deposit comes back to the borrower.
-      (await this.isRegistered(s.covenant)) ? deregisterWithdrawalScript(s.covenant) : [],
+      (covenantRegistered ?? (await this.isRegistered(s.covenant))) ? deregisterWithdrawalScript(s.covenant) : [],
       registerWithdrawalScript(s.covenant),
       mint.plutus({
         script: s.wallet,
@@ -635,6 +629,12 @@ export class Bollard {
     seed: OutRef;
     walletConfig: string;
     terms: FacilityTerms;
+    /**
+     * Whether the covenant's stake credential is already registered (someone
+     * registered it first). Read from the provider when left out; Yaci Store
+     * doesn't report registration state, so say it there.
+     */
+    covenantRegistered?: boolean;
   }): Promise<{ built: BuiltTx; id: string }> {
     const me = await this.me();
     const s = facilityScripts(
@@ -671,7 +671,7 @@ export class Bollard {
     const parts: PartEntry[] = [
       // Whoever is named as borrower signs (the facility checks it).
       this.memberGuards([me.credential.hash]),
-      await this.walletMint(s, seedUtxo),
+      await this.walletMint(s, seedUtxo, input.covenantRegistered),
       mint.plutus({
         script: await this.facilitySource(),
         redeemer: { data: FacilityMint.create(input.seed) },
