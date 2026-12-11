@@ -146,8 +146,11 @@ the reference cannot be removed. Its location is `facilityRef` in
 
 The library's `walletMintParts` puts 1.5 ADA in a new wallet output. A wallet
 output with Bollard's datum (one spender) needs more, so Bollard builds the
-wallet mint itself with 2 ADA. The facility output holds 3 ADA, which stays
-with it until Finish or Cancel returns it.
+wallet mint itself with 2 ADA. The facility output holds 3 ADA from the
+borrower, which stays with it for the facility's life: Cancel returns it to the
+borrower, and Finish releases it to the lender with the rest of the facility's
+value. The `wallet_admin` registration deposit is never refunded (see the
+threat model).
 
 ## 6. Covenant (delegated spender, runs on every wallet `Spend`)
 

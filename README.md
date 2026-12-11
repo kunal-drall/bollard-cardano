@@ -47,6 +47,8 @@ It is built for the alwaystrue Cardano DevX Hackathon on IOG's
 
 The full protocol is in [`spec/bollard.md`](spec/bollard.md); what it does and
 does not protect against is in [`spec/threat-model.md`](spec/threat-model.md).
+The pitch, with unit economics and the path to profitability, is
+[`pitch/bollard-pitch.pdf`](pitch/bollard-pitch.pdf).
 
 ## Quick start
 
@@ -158,6 +160,7 @@ devnet/       Yaci DevKit lifecycle for the end-to-end test
 deployments/  Deployed instances per network
 blueprint/    CIP-57 blueprint, built from on-chain/
 spec/         Protocol specification and threat model
+pitch/        Pitch deck (PDF and its HTML source)
 ```
 
 ## Notes on building with the contracts-library

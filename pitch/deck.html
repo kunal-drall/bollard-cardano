@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bollard pitch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&family=Overpass+Mono:wght@400;600&display=block" rel="stylesheet">
+<style>
+  /* Source of pitch/bollard-pitch.pdf. Print: see pitch/README.md. */
+  :root {
+    --asphalt: #1e2329;
+    --kerb: #e9ecef;
+    --plate: #ffffff;
+    --rule: #c5cbd3;
+    --muted: #59626e;
+    --amber: #f2a900;
+    --settled: #2e7d5b;
+    --breach: #c2362b;
+  }
+  @page { size: 1600px 900px; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--kerb); }
+  body {
+    font-family: "Overpass", system-ui, sans-serif;
+    color: var(--asphalt);
+    font-feature-settings: "tnum" 1;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .slide {
+    width: 1600px;
+    height: 900px;
+    padding: 88px 112px 72px;
+    position: relative;
+    overflow: hidden;
+    break-after: page;
+    background: var(--kerb);
+    display: flex;
+    flex-direction: column;
+  }
+  .slide.dark { background: var(--asphalt); color: var(--kerb); }
+  .slide.dark .muted { color: #a3acb7; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: 104px; line-height: 0.98; font-weight: 800; letter-spacing: -0.035em; }
+  h2 { font-size: 60px; line-height: 1.05; font-weight: 800; letter-spacing: -0.025em; max-width: 22ch; }
+  h3 { font-size: 26px; line-height: 1.2; font-weight: 700; }
+  p, li { font-size: 25px; line-height: 1.45; }
+  .lede { font-size: 32px; line-height: 1.35; max-width: 40ch; margin-top: 28px; }
+  .muted { color: var(--muted); }
+  .mono { font-family: "Overpass Mono", monospace; }
+  .foot {
+    position: absolute; left: 112px; right: 112px; bottom: 40px;
+    display: flex; justify-content: space-between; font-size: 16px; color: var(--muted);
+  }
+  .dark .foot { color: #a3acb7; }
+  .wordmark { display: inline-flex; align-items: center; gap: 14px; font-weight: 800; font-size: 34px; }
+  .cols { display: grid; grid-template-columns: repeat(var(--n, 2), 1fr); gap: 56px; margin-top: 56px; }
+  .rule-top { border-top: 2px solid var(--rule); padding-top: 22px; }
+  .dark .rule-top { border-top-color: #3d4650; }
+  .big { font-size: 92px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+  .big small { font-size: 40px; font-weight: 700; }
+  .src { font-size: 15px; color: var(--muted); margin-top: 10px; line-height: 1.35; }
+  ol.steps { list-style: none; padding: 0; margin: 52px 0 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 28px; }
+  ol.steps li { font-size: 21px; line-height: 1.4; border-top: 6px solid var(--asphalt); padding-top: 18px; }
+  ol.steps li b { display: block; font-size: 26px; margin-bottom: 6px; }
+  ol.steps li .n { font-family: "Overpass Mono", monospace; font-size: 18px; color: var(--muted); display: block; margin-bottom: 8px; }
+  ol.steps li.amber { border-top-color: var(--amber); }
+  table { border-collapse: collapse; width: 100%; font-size: 22px; }
+  th, td { text-align: left; padding: 11px 16px 11px 0; border-bottom: 1.5px solid var(--rule); vertical-align: top; }
+  th { font-weight: 700; font-size: 18px; color: var(--muted); }
+  td.num, th.num { text-align: right; }
+  .dark th, .dark td { border-bottom-color: #3d4650; }
+  .dark th { color: #a3acb7; }
+  tr.total td { font-weight: 800; border-bottom: 3px solid var(--asphalt); }
+  .tag { display: inline-block; font-size: 16px; font-weight: 700; padding: 2px 10px; border-radius: 3px; background: var(--asphalt); color: var(--kerb); vertical-align: middle; }
+  .tag.new { background: var(--amber); color: var(--asphalt); }
+  .rules { list-style: none; padding: 0; margin: 48px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 36px 64px; }
+  .rules li { border-left: 6px solid var(--asphalt); padding-left: 24px; }
+  .rules li b { display: block; font-size: 28px; margin-bottom: 4px; }
+  .rules li.breach { border-left-color: var(--breach); }
+  .assume { font-size: 16px; color: var(--muted); margin-top: auto; padding-top: 18px; line-height: 1.4; max-width: 120ch; }
+  svg text { font-family: "Overpass", sans-serif; }
+</style>
+</head>
+<body>
+
+<!-- 1. Title -->
+<section class="slide dark">
+  <span class="wordmark">
+    <svg viewBox="0 0 16 20" width="24" height="30" aria-hidden="true"><rect x="3" y="1" width="10" height="18" rx="5" fill="#e9ecef"/><rect x="3" y="5" width="10" height="3" fill="#f2a900"/></svg>
+    Bollard
+  </span>
+  <h1 style="margin-top: 120px; max-width: 14ch;">Loans that can only be spent on what they were for.</h1>
+  <p class="lede muted">Covenant credit facilities on Cardano, built on IOG's contracts-library smart wallet.</p>
+  <svg viewBox="0 0 1376 120" width="1376" height="120" style="margin-top: auto;" aria-hidden="true">
+    <rect x="0" y="78" width="1376" height="16" rx="3" fill="#0f1215"/>
+    <line x1="10" x2="1366" y1="86" y2="86" stroke="#e9ecef" stroke-width="2" stroke-dasharray="18 14"/>
+    <g fill="#2e7d5b"><rect x="260" y="18" width="26" height="60" rx="13"/><rect x="560" y="18" width="26" height="60" rx="13"/></g>
+    <g fill="#ffffff"><rect x="260" y="34" width="26" height="9"/><rect x="560" y="34" width="26" height="9"/></g>
+    <rect x="860" y="18" width="26" height="60" rx="13" fill="#ffffff"/><rect x="860" y="34" width="26" height="9" fill="#f2a900"/>
+    <rect x="1160" y="18" width="26" height="60" rx="13" fill="none" stroke="#59626e" stroke-width="3"/>
+    <line x1="760" x2="760" y1="0" y2="100" stroke="#f2a900" stroke-width="4"/>
+  </svg>
+  <div class="foot"><span>alwaystrue Cardano DevX Hackathon, December 2026</span><span>github.com/kunal-drall/bollard-cardano</span></div>
+</section>
+
+<!-- 2. Problem -->
+<section class="slide">
+  <h2>Small businesses can't borrow, because lenders can't see where the money goes.</h2>
+  <div class="cols" style="--n: 3;">
+    <div class="rule-top">
+      <div class="big">$5.2<small>tn</small></div>
+      <p style="margin-top: 14px;">estimated financing gap for formal micro, small and medium businesses in emerging markets.</p>
+      <p class="src">IFC, MSME Finance (ifc.org), accessed December 2026</p>
+    </div>
+    <div class="rule-top">
+      <div class="big">41<small>%</small></div>
+      <p style="margin-top: 14px;">of SME trade-finance requests are rejected. The global trade-finance gap is $2.5 trillion.</p>
+      <p class="src">ADB Trade Finance Gaps survey, as reported by Global Trade Review, 3 September 2025</p>
+    </div>
+    <div class="rule-top">
+      <div class="big">&gt;100<small>%</small></div>
+      <p style="margin-top: 14px;">collateral is what on-chain lending asks for instead. The borrowers who need working capital don't have it.</p>
+      <p class="src">Over-collateralised lending is the norm in DeFi money markets</p>
+    </div>
+  </div>
+  <p class="lede" style="margin-top: auto; max-width: 60ch;">Banks price in the risk that a loan for stock gets spent on something else. That monitoring cost is why small loans are expensive or refused.</p>
+  <div class="foot"><span>Bollard</span><span>The problem</span></div>
+</section>
+
+<!-- 3. Insight -->
+<section class="slide dark">
+  <h2 style="max-width: 18ch;">Control the money, not the borrower.</h2>
+  <p class="lede muted" style="max-width: 52ch;">A Bollard loan is paid into a smart wallet the borrower operates but cannot empty at will. The loan's terms run as a script on every payment out of it.</p>
+  <div class="cols" style="--n: 3; margin-top: auto;">
+    <div class="rule-top"><h3>For the borrower</h3><p class="muted" style="margin-top: 10px;">Credit without collateral. They keep running the wallet, paying suppliers when they choose.</p></div>
+    <div class="rule-top"><h3>For the lender</h3><p class="muted" style="margin-top: 10px;">Use of proceeds, a repayment reserve and a default trigger, enforced by the chain rather than a monitoring team.</p></div>
+    <div class="rule-top"><h3>For the supplier</h3><p class="muted" style="margin-top: 10px;">Customers who can pay today. The loan can only reach the suppliers named in it.</p></div>
+  </div>
+  <div class="foot"><span>Bollard</span><span>The idea</span></div>
+</section>
+
+<!-- 4. How it works -->
+<section class="slide">
+  <h2>One facility, from terms to settlement.</h2>
+  <ol class="steps">
+    <li><span class="n">1</span><b>Open</b>The borrower proposes terms and names the suppliers. One transaction creates the facility and an empty covenant wallet.</li>
+    <li><span class="n">2</span><b>Fund</b>The lender's client rebuilds the wallet's scripts from public data and checks them, then funds. The protocol takes its fee.</li>
+    <li class="amber"><span class="n">3</span><b>Spend</b>The borrower pays suppliers from the wallet. The covenant script checks every payment.</li>
+    <li><span class="n">4</span><b>Repay</b>Anyone repays an instalment into the facility. The lender collects whenever they like.</li>
+    <li><span class="n">5</span><b>Settle</b>Repaid: the borrower releases the wallet. Missed past grace: anyone forecloses, and the lender gets what is owed.</li>
+  </ol>
+  <svg viewBox="0 0 1376 190" width="1376" height="190" style="margin-top: auto;" role="img" aria-label="Repayment schedule: one instalment paid, the next due, with a grace period after it">
+    <defs><pattern id="h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#c2362b" stroke-width="3" opacity="0.35"/></pattern></defs>
+    <rect x="0" y="104" width="1376" height="16" rx="3" fill="#1e2329"/>
+    <line x1="10" x2="1366" y1="112" y2="112" stroke="#e9ecef" stroke-width="2" stroke-dasharray="18 14"/>
+    <circle cx="40" cy="112" r="7" fill="#e9ecef" stroke="#1e2329" stroke-width="3"/>
+    <text x="40" y="156" font-size="18" fill="#59626e">funded</text>
+    <rect x="740" y="40" width="70" height="64" fill="url(#h)"/>
+    <g><rect x="427" y="40" width="26" height="64" rx="13" fill="#2e7d5b"/><rect x="427" y="58" width="26" height="9" fill="#fff"/><text x="440" y="30" font-size="18" font-weight="700" text-anchor="middle">350 paid</text><text x="440" y="156" font-size="18" fill="#59626e" text-anchor="middle">day 30</text></g>
+    <g><rect x="727" y="40" width="26" height="64" rx="13" fill="#fff" stroke="#1e2329" stroke-width="3"/><rect x="727" y="58" width="26" height="9" fill="#f2a900"/><text x="740" y="30" font-size="18" font-weight="700" text-anchor="middle">350 due</text><text x="740" y="156" font-size="18" fill="#59626e" text-anchor="middle">day 60</text></g>
+    <text x="740" y="180" font-size="18" fill="#c2362b" text-anchor="middle">+7 days grace</text>
+    <g><rect x="1027" y="40" width="26" height="64" rx="13" fill="#fff" stroke="#c5cbd3" stroke-width="3"/><rect x="1027" y="58" width="26" height="9" fill="#c5cbd3"/><text x="1040" y="30" font-size="18" font-weight="700" text-anchor="middle">350</text><text x="1040" y="156" font-size="18" fill="#59626e" text-anchor="middle">day 90</text></g>
+    <line x1="620" x2="620" y1="8" y2="128" stroke="#f2a900" stroke-width="4"/><text x="628" y="20" font-size="18" font-weight="800">now</text>
+  </svg>
+  <div class="foot"><span>Bollard</span><span>How it works</span></div>
+</section>
+
+<!-- 5. What the chain enforces -->
+<section class="slide">
+  <h2>What the chain enforces while a loan is outstanding.</h2>
+  <ul class="rules">
+    <li><b>Use of proceeds</b><p class="muted">Loan money leaves the wallet only to the named suppliers or back to the facility. Paying yourself as "change" is caught too.</p></li>
+    <li><b>Repayment reserve</b><p class="muted">Every payment must leave the next instalment in the wallet.</p></li>
+    <li><b>Repayment first</b><p class="muted">Once an instalment is due, the wallet can only spend in a transaction that repays it.</p></li>
+    <li class="breach"><b>Default and foreclosure</b><p class="muted">After the grace period anyone can record the default. The wallet freezes; foreclosure sends the lender what is owed, capped at the balance outstanding, and the borrower the rest.</p></li>
+  </ul>
+  <p class="assume">The wallet's admin is a Bollard script that only lets it close at settlement, foreclosure or cancellation, so the covenant can't be removed mid-loan. Full rules: spec/bollard.md. Attacks considered and known limits: spec/threat-model.md.</p>
+  <div class="foot"><span>Bollard</span><span>Guarantees</span></div>
+</section>
+
+<!-- 6. Built on the contracts-library -->
+<section class="slide">
+  <h2>Built from the contracts-library, extended where a loan needs it.</h2>
+  <table style="margin-top: 44px;">
+    <thead><tr><th style="width: 30%;">Piece</th><th style="width: 16%;">Source</th><th>Role in Bollard</th></tr></thead>
+    <tbody>
+      <tr><td>Smart wallet</td><td><span class="tag">library</span></td><td>The borrower's account: M-of-N members plus delegated spender scripts</td></tr>
+      <tr><td>Settings, typed and untyped</td><td><span class="tag">library</span></td><td>Protocol parameters with propose, delay, apply; each borrower's signer set</td></tr>
+      <tr><td>Withdraw-0 framework, transaction parts</td><td><span class="tag">library</span></td><td>Every Bollard validator and transaction is composed from them</td></tr>
+      <tr><td><span class="mono">facility</span></td><td><span class="tag new">new</span></td><td>The loan state machine and its one-shot beacon</td></tr>
+      <tr><td><span class="mono">covenant</span></td><td><span class="tag new">new</span></td><td>Delegated spender that enforces the loan terms on every payment</td></tr>
+      <tr><td><span class="mono">wallet_admin</span></td><td><span class="tag new">new</span></td><td>The wallet's admin, which allows closing only at settlement or foreclosure</td></tr>
+      <tr><td>Client, CLI, web app, tests</td><td><span class="tag new">new</span></td><td>90 Aiken tests, emulated lifecycles against the real scripts, a devnet end-to-end test</td></tr>
+    </tbody>
+  </table>
+  <div class="foot"><span>Bollard</span><span>Reuse</span></div>
+</section>
+
+<!-- 7. Go to market -->
+<section class="slide dark">
+  <h2 style="max-width: 20ch;">Sold through suppliers, funded by stablecoin holders.</h2>
+  <div class="cols" style="--n: 3;">
+    <div class="rule-top"><h3>Start with one supplier network</h3><p class="muted" style="margin-top: 10px;">A distributor of farm inputs, phones or building materials offers Bollard to its retailers at checkout. Every facility names that supplier as the payee.</p></div>
+    <div class="rule-top"><h3>Supplier takes first loss</h3><p class="muted" style="margin-top: 10px;">The supplier gains sales, so it can back a first-loss tranche. The covenant guarantees the loan was spent on its goods.</p></div>
+    <div class="rule-top"><h3>Lenders want real yield</h3><p class="muted" style="margin-top: 10px;">Stablecoin holders, DAO treasuries and impact funds get short, amortising, use-restricted loans with on-chain repayment history.</p></div>
+  </div>
+  <p class="lede muted" style="margin-top: auto; max-width: 64ch;">Underwriting stays off-chain with the supplier or a partner, who knows the retailer. Bollard makes the money behave as agreed after the decision to lend.</p>
+  <div class="foot"><span>Bollard</span><span>Go to market</span></div>
+</section>
+
+<!-- 8. Unit economics -->
+<section class="slide">
+  <h2>Each facility costs about 8 ADA to run on chain.</h2>
+  <div class="cols" style="grid-template-columns: 1.15fr 1fr; gap: 72px; margin-top: 40px;">
+    <table>
+      <thead><tr><th>Transaction (measured)</th><th class="num">Fee, ADA</th></tr></thead>
+      <tbody>
+        <tr><td>Prepare and open</td><td class="num">1.06</td></tr>
+        <tr><td>Fund</td><td class="num">0.67</td></tr>
+        <tr><td>Pay a supplier (×3)</td><td class="num">2.08</td></tr>
+        <tr><td>Repay an instalment (×3)</td><td class="num">1.01</td></tr>
+        <tr><td>Collect, release, finish</td><td class="num">1.48</td></tr>
+        <tr><td>Admin registration deposit (kept)</td><td class="num">2.00</td></tr>
+        <tr class="total"><td>Per facility, both parties</td><td class="num">8.3</td></tr>
+      </tbody>
+    </table>
+    <div>
+      <div class="big">≈$1.25</div>
+      <p style="margin-top: 14px;">of chain cost per facility at about $0.15 per ADA, paid by the borrower and lender in their own transactions. The protocol carries none of it.</p>
+      <div class="big" style="margin-top: 44px;">$50</div>
+      <p style="margin-top: 14px;">protocol revenue on a $5,000 facility at a 1% origination fee, taken in the funding transaction. Hosting and indexer costs per facility are cents.</p>
+    </div>
+  </div>
+  <p class="assume">Fees measured by building each transaction with the Bollard client and evaluating the real scripts, at Cardano's current fee parameters (the same on mainnet and preprod), December 2026. Defaulted and cancelled facilities cost about the same. ADA near $0.14–$0.15 in late November 2026 (24/7 Wall St., 30 November 2026). The fee is a protocol parameter, capped at 2% in the validator; the preprod deployment uses 0.5%.</p>
+  <div class="foot"><span>Bollard</span><span>Unit economics</span></div>
+</section>
+
+<!-- 9. Profitability -->
+<section class="slide">
+  <h2>Break-even at about 500 facilities a month.</h2>
+  <div class="cols" style="grid-template-columns: 1fr 1.3fr; gap: 72px; margin-top: 40px;">
+    <div>
+      <table>
+        <thead><tr><th>Monthly fixed costs (assumed)</th><th class="num">USD</th></tr></thead>
+        <tbody>
+          <tr><td>Team of three</td><td class="num">20,000</td></tr>
+          <tr><td>Infrastructure and providers</td><td class="num">1,500</td></tr>
+          <tr><td>Audit, $80k over 24 months</td><td class="num">3,500</td></tr>
+          <tr class="total"><td>Total</td><td class="num">25,000</td></tr>
+        </tbody>
+      </table>
+      <table style="margin-top: 36px;">
+        <thead><tr><th>Origination fee</th><th class="num">Break-even volume a month</th></tr></thead>
+        <tbody>
+          <tr><td>0.5%</td><td class="num">$5.0M (1,000 facilities)</td></tr>
+          <tr><td>1%</td><td class="num">$2.5M (500 facilities)</td></tr>
+          <tr><td>2% (validator cap)</td><td class="num">$1.25M (250 facilities)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <table>
+        <thead><tr><th>Plan at 1%, $5,000 average</th><th class="num">Facilities a month</th><th class="num">Revenue a month</th><th class="num">Result a month</th></tr></thead>
+        <tbody>
+          <tr><td>Pilot: one supplier network</td><td class="num">100</td><td class="num">$5,000</td><td class="num" style="color: var(--breach);">−$20,000</td></tr>
+          <tr><td>Year 2: five networks</td><td class="num">600</td><td class="num">$30,000</td><td class="num" style="color: var(--settled);">+$5,000</td></tr>
+          <tr><td>Year 3: twenty networks</td><td class="num">2,400</td><td class="num">$120,000</td><td class="num" style="color: var(--settled);">+$95,000</td></tr>
+        </tbody>
+      </table>
+      <p style="margin-top: 32px;">Revenue is earned when a facility is funded, so the protocol takes no credit risk: lenders carry it, priced into each facility's terms. The pilot is funded by grants; each additional network is mostly marginal revenue.</p>
+    </div>
+  </div>
+  <p class="assume">Costs, fee level, facility size and network counts are planning assumptions, not results. Break-even volume = fixed costs ÷ fee rate.</p>
+  <div class="foot"><span>Bollard</span><span>Profitability</span></div>
+</section>
+
+<!-- 10. Status and next -->
+<section class="slide dark">
+  <h2>Working today on preprod. Next: audit and a pilot.</h2>
+  <div class="cols" style="--n: 2;">
+    <div class="rule-top">
+      <h3>Built for this hackathon</h3>
+      <ul style="padding-left: 26px; margin: 14px 0 0;" class="muted">
+        <li>Three new validators on the contracts-library</li>
+        <li>TypeScript client and CLI for every transaction</li>
+        <li>Web app with CIP-30 wallets: <span class="mono">just frontend</span></li>
+        <li>Unit, emulated-lifecycle and devnet tests: <span class="mono">just test</span></li>
+        <li>Specification and threat model</li>
+      </ul>
+    </div>
+    <div class="rule-top">
+      <h3>Before mainnet</h3>
+      <ul style="padding-left: 26px; margin: 14px 0 0;" class="muted">
+        <li>Independent audit of the three validators</li>
+        <li>Partial repayments and amendable payee lists</li>
+        <li>Refundable admin registration</li>
+        <li>KYB and underwriting with a supplier partner</li>
+        <li>A pilot with one supplier network and a stablecoin lender</li>
+      </ul>
+    </div>
+  </div>
+  <div class="rule-top" style="margin-top: auto;">
+    <h3>Try it</h3>
+    <p class="mono" style="margin-top: 12px; font-size: 24px;">just build &nbsp;&nbsp; just test &nbsp;&nbsp; just frontend</p>
+    <p class="muted" style="margin-top: 8px; font-size: 20px;">The app runs against preprod with your own Blockfrost or Koios key. The README lists the deployed scripts.</p>
+  </div>
+  <div class="foot"><span>Team: @kunal-drall</span><span>github.com/kunal-drall/bollard-cardano</span></div>
+</section>
+
+</body>
+</html>
