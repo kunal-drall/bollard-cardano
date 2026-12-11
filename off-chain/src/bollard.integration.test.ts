@@ -8,7 +8,8 @@
 
 import { existsSync } from "node:fs";
 import { config as loadDotenv } from "dotenv";
-import { type BuiltTx, certificate, deserializeAddress, MeshWallet, TxBuilder, YaciProvider } from "@meshsdk/core";
+import { withdrawalScriptAddress } from "@contracts-library/meshjs";
+import { type BuiltTx, certificate, deserializeAddress, MeshWallet, type PlutusScript, TxBuilder, YaciProvider } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 import { Bollard } from "./bollard.js";
 import { dueAt } from "./codec.js";
@@ -138,18 +139,27 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
     const cfg = await launchWalletConfig({ provider, wallet: borrower.wallet, network });
     await send("launch the borrower's wallet config", async () => cfg.built);
     const prepared = await b.prepare();
+    const account = async (script: PlutusScript) =>
+      JSON.stringify(
+        await provider.get(`accounts/${withdrawalScriptAddress(script, 0)}`).catch((e: unknown) => String(e)),
+      ).slice(0, 300);
+    const s = facilityScripts(getBundledCode(), b.facilityHash, prepared.seed, cfg.ref.policyId, 0);
+    log(`admin account before Prepare: ${await account(s.admin)}`);
+    expect(prepared.built).toBeDefined();
     await send("prepare the facility", async () => prepared.built!);
+    log(`admin account after Prepare: ${await account(s.admin)}`);
     // A griefer registers the facility's covenant first, with a legacy
     // certificate that needs no witness. Open still goes through: it
     // unregisters the covenant and registers it again (and the borrower gets
     // the griefer's deposit).
-    const covenant = facilityScripts(getBundledCode(), b.facilityHash, prepared.seed, cfg.ref.policyId, 0).covenantHash;
+    const covenant = s.covenantHash;
     await send("register the covenant first (griefer)", () =>
       new TxBuilder({ network, provider }).build(
         [certificate.legacyStakeRegistration({ stake: { type: "SCRIPT", value: covenant } })],
         { payer: operator.wallet },
       ),
     );
+    log(`covenant account after the griefer: ${await account(s.covenant)}`);
     const opened = await b.open({
       seed: prepared.seed,
       walletConfig: cfg.ref.policyId,

@@ -431,8 +431,23 @@ export class Bollard {
 
   /** Whether a script's stake credential is registered. */
   private async isRegistered(script: PlutusScript): Promise<boolean> {
+    const address = withdrawalScriptAddress(script, this.networkId);
+    // Blockfrost-style APIs (Blockfrost, Yaci Store) answer `active`, the
+    // registration state. Mesh's reading of them also counts an account as
+    // active when `active_epoch` is missing, so read the answer directly.
+    const raw = (this.provider as { get?: (path: string) => Promise<unknown> }).get;
+    if (typeof raw === "function") {
+      try {
+        const data = await raw.call(this.provider, `accounts/${address}`);
+        if (data && typeof data === "object" && typeof (data as { active?: unknown }).active === "boolean") {
+          return (data as { active: boolean }).active;
+        }
+      } catch {
+        // Not that kind of API, or an account it has never seen.
+      }
+    }
     try {
-      const info = await this.provider.fetchAccountInfo(withdrawalScriptAddress(script, this.networkId));
+      const info = await this.provider.fetchAccountInfo(address);
       return info?.active === true;
     } catch {
       return false;
