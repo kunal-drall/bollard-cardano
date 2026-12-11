@@ -3,10 +3,11 @@ import {
   type Credential,
   type FacilityTerms,
   launchWalletConfig,
+  paymentCredential,
   type ProtocolParams,
   waitForTx,
 } from "bollard-off-chain";
-import { BrowserWallet, deserializeAddress } from "bollard-off-chain/browser";
+import type { BrowserWallet } from "bollard-off-chain/browser";
 import { useState } from "react";
 import type { Me, Run } from "./App";
 import { deployment, NETWORK, parseAmount, rememberWalletConfig, walletConfigFor } from "./chain";
@@ -67,7 +68,7 @@ export function OpenFacility(props: {
       const credentials: Credential[] = payees
         .split(/\s+/)
         .filter(Boolean)
-        .map((a) => credentialOf(a));
+        .map((a) => paymentCredential(a));
       if (credentials.length === 0) throw new Error("Add at least one payee address");
       terms = {
         loanPolicy: asset === "ada" ? "" : token!.policyId,
@@ -199,17 +200,4 @@ function UnitSelect(props: { value: Unit; onChange: (u: Unit) => void; label: st
       <option value="days">days</option>
     </select>
   );
-}
-
-/** The payment credential of an address (the checksum is verified). */
-function credentialOf(address: string): Credential {
-  let parsed: ReturnType<typeof deserializeAddress>;
-  try {
-    parsed = deserializeAddress(address);
-  } catch {
-    throw new Error(`${address.slice(0, 20)}… is not a valid address`);
-  }
-  if (parsed.pubKeyHash) return { kind: "key", hash: parsed.pubKeyHash };
-  if (parsed.scriptHash) return { kind: "script", hash: parsed.scriptHash };
-  throw new Error(`${address.slice(0, 20)}… has no payment credential`);
 }

@@ -91,5 +91,10 @@ mark-default id: _install
 foreclose id: _install
     npx tsx src/cli.ts foreclose {{id}}
 
+# Seed the deployed network with demo facilities in every state (resumable;
+# records each transaction in ../deployments/<network>-demo.json).
+demo: _install
+    npx tsx src/demo.ts
+
 clean:
     @rm -rf node_modules dist

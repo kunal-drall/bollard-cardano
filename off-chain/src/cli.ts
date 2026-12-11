@@ -2,7 +2,7 @@
 // with the wallet in MNEMONIC and submits through the configured provider
 // (see .env.example). Run `npx tsx src/cli.ts help` for the list.
 
-import { deserializeAddress, type BuiltTx } from "@meshsdk/core";
+import type { BuiltTx } from "@meshsdk/core";
 import { type Bollard, type Facility, type FacilityTerms } from "./bollard.js";
 import { type Credential, dueAt, loanUnit, outstanding } from "./codec.js";
 import { getBundledCode, hasBundledBlueprint } from "./contract.js";
@@ -21,7 +21,7 @@ import {
   waitUntil,
   walletConfigPath,
 } from "./node.js";
-import { facilityScript, scriptAddress, scriptHash } from "./scripts.js";
+import { facilityScript, paymentCredential, scriptAddress, scriptHash } from "./scripts.js";
 import {
   launchProtocol,
   launchWalletConfig,
@@ -66,10 +66,11 @@ async function send(
 }
 
 function credentialOf(address: string): Credential {
-  const a = deserializeAddress(address);
-  if (a.pubKeyHash) return { kind: "key", hash: a.pubKeyHash };
-  if (a.scriptHash) return { kind: "script", hash: a.scriptHash };
-  fail(`Cannot read a payment credential from ${address}`);
+  try {
+    return paymentCredential(address);
+  } catch (e) {
+    fail((e as Error).message);
+  }
 }
 
 const fmt = (n: bigint, unit: string) => (unit === "lovelace" ? `${Number(n) / 1e6} ADA` : `${n}`);

@@ -4,6 +4,7 @@
 
 import {
   applyParamsToScript,
+  deserializeAddress,
   type PlutusScript,
   resolveScriptHash,
   serializeAddressObj,
@@ -26,6 +27,19 @@ export const scriptAddress = (s: PlutusScript, networkId: number): string =>
   serializePlutusScript(s, undefined, networkId).address;
 
 /** An enterprise address for a credential (where tagged refunds go). */
+/** The payment credential of a bech32 address (checksum verified). */
+export function paymentCredential(address: string): Credential {
+  let parsed: ReturnType<typeof deserializeAddress>;
+  try {
+    parsed = deserializeAddress(address);
+  } catch {
+    throw new Error(`${address.slice(0, 20)}… is not a valid address`);
+  }
+  if (parsed.pubKeyHash) return { kind: "key", hash: parsed.pubKeyHash };
+  if (parsed.scriptHash) return { kind: "script", hash: parsed.scriptHash };
+  throw new Error(`${address.slice(0, 20)}… has no payment credential`);
+}
+
 export function credentialAddress(c: Credential, networkId: number): string {
   return serializeAddressObj(
     {
