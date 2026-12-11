@@ -144,6 +144,80 @@ test overdue_spend_ok_when_it_repays() {
   run(t)
 }
 
+// The facility holds `unclaimed` repayments the lender hasn't collected. A
+// repayment from the wallet must not let the borrower take that balance out
+// of the wallet as well (the facility input is not the borrower's money).
+fn repay_with_unclaimed(unclaimed: Int, to_borrower: Int) -> Transaction {
+  tx(
+    [facility_input(active_datum(1), unclaimed), wallet_input(1_500), payer()],
+    [],
+    [
+      facility_output(active_datum(2), unclaimed + 360),
+      wallet_output(1_500 - 360 - to_borrower),
+      key_output(borrower_pkh, ada(3_300_000) |> plus(loan(to_borrower))),
+    ],
+    assets.zero,
+    interval.between(funded_at, before_due + interval_ms),
+    [borrower_pkh],
+  )
+}
+
+test repay_ok_while_facility_holds_unclaimed() {
+  run(repay_with_unclaimed(360, 0))
+}
+
+test repay_cannot_release_unclaimed_to_borrower() fail {
+  run(repay_with_unclaimed(360, 360))
+}
+
+test repay_cannot_release_part_of_unclaimed() fail {
+  run(repay_with_unclaimed(360, 1))
+}
+
+// Same for a payee's own funds spent alongside: they are not an allowance.
+test payee_input_is_not_an_allowance() fail {
+  let t = tx(
+    [
+      wallet_input(1_000),
+      payer(),
+      key_input(6, payee_pkh, ada(2_000_000) |> plus(loan(100))),
+    ],
+    [facility_input(active_datum(0), 0)],
+    [
+      key_output(payee_pkh, ada(2_000_000) |> plus(loan(100))),
+      wallet_output(900),
+      key_output(borrower_pkh, ada(3_300_000) |> plus(loan(100))),
+    ],
+    assets.zero,
+    interval.between(funded_at, before_due),
+    [borrower_pkh, payee_pkh],
+  )
+  run(t)
+}
+
+/// A transaction that closes the wallet (burns its NFT): the covenant must
+/// approve its own withdrawal there, so a reward balance pushed into its
+/// stake account can be withdrawn and the account unregistered.
+fn closing_tx(d: FacilityDatum) -> Transaction {
+  tx(
+    [facility_input(d, 0), wallet_input(1_000)],
+    [],
+    [facility_output(FacilityDatum { ..d, wallet_closed: True }, 720)],
+    assets.from_asset(d.wallet, id(), -1),
+    interval.everything,
+    [stranger_pkh],
+  )
+}
+
+test approves_withdrawal_when_wallet_closes() {
+  run(closing_tx(with_status(active_datum(1), Defaulted)))
+}
+
+test refuses_withdrawal_when_another_wallet_closes() fail {
+  let t = closing_tx(with_status(active_datum(1), Defaulted))
+  run(Transaction { ..t, mint: assets.from_asset(#"00", id(), -1) })
+}
+
 test spend_fails_when_defaulted() fail {
   run(
     spend_tx(
@@ -351,6 +425,54 @@ test admin_publish_refuses_unregistration() fail {
     UnregisterCredential { credential: Script(#"ad"), refund: Never },
     tx([], [], [], assets.zero, interval.everything, []),
   )
+}
+
+fn covenant_publish(certificates, certificate) -> Bool {
+  covenant.covenant.publish(
+    wallet(),
+    id(),
+    facility_policy,
+    id(),
+    "",
+    certificate,
+    Transaction {
+      ..tx([], [], [], assets.zero, interval.everything, []),
+      certificates,
+    },
+  )
+}
+
+/// An Open can clear a registration someone made first (no wallet input).
+test covenant_unregistration_undone_in_same_tx_ok() {
+  let off = UnregisterCredential {
+    credential: Script(covenant_hash),
+    refund: Never,
+  }
+  let on = RegisterCredential {
+    credential: Script(covenant_hash),
+    deposit: Never,
+  }
+  covenant_publish([off, on], off)
+}
+
+test covenant_bare_unregistration_fails() fail {
+  let off = UnregisterCredential {
+    credential: Script(covenant_hash),
+    refund: Never,
+  }
+  covenant_publish([off], off)
+}
+
+test covenant_unregistration_must_be_last_undone() fail {
+  let off = UnregisterCredential {
+    credential: Script(covenant_hash),
+    refund: Never,
+  }
+  let on = RegisterCredential {
+    credential: Script(covenant_hash),
+    deposit: Never,
+  }
+  covenant_publish([off, on, off], off)
 }
 
 // Keep imports used.

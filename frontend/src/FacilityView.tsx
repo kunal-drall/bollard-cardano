@@ -6,6 +6,8 @@ import {
   loanUnit,
   originationFee,
   type ProtocolParams,
+  tooLarge,
+  type WalletScriptRefs,
 } from "bollard-off-chain";
 import { useEffect, useState } from "react";
 import type { Me, Run } from "./App";
@@ -177,7 +179,7 @@ export function FacilityView({ f, client, me, params, now, run }: Props) {
           <Action
             label="Foreclose the wallet"
             note="Moves what is owed (up to the wallet's balance) to the facility for the lender and returns the rest to the borrower. Anyone may do this."
-            onClick={() => run("Foreclose", () => client.foreclose(f))}
+            onClick={() => foreclose(client, f, run)}
           />
         )}
 
@@ -327,4 +329,26 @@ function PayForm(props: { f: Facility; client: Bollard; run: Run; asset: string;
       <button className="secondary" type="submit">Pay supplier</button>
     </form>
   );
+}
+
+/**
+ * Foreclose. A wallet someone stuffed with tokens is too large to foreclose
+ * with its scripts inline; then they are published as reference scripts at
+ * the caller's address first (a second transaction; the ADA stays theirs).
+ */
+async function foreclose(client: Bollard, f: Facility, run: Run): Promise<void> {
+  let refs: WalletScriptRefs | undefined;
+  const first = await run("Foreclose", async (relabel) => {
+    try {
+      return await client.foreclose(f);
+    } catch (e) {
+      if (!tooLarge(e)) throw e;
+      relabel("Foreclose, step 1 of 2: publish the wallet's scripts");
+      const published = await client.publishWalletScripts(f);
+      refs = published.refs;
+      return published.built;
+    }
+  });
+  const scripts = refs;
+  if (first && scripts) await run("Foreclose, step 2 of 2", () => client.foreclose(f, scripts));
 }

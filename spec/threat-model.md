@@ -59,6 +59,11 @@
 | A13 | Governance raises the fee on facilities already open | Bounded at 200 bps | The fee is read at Fund time and capped in the validator (I6) |
 | A14 | A third party front-runs Fund on an open facility | Allowed by design when `lender` is `None`: whoever funds names the lender and pays the principal. When the borrower names a lender at Open, the facility can only be funded for that lender | Facility datum `lender` |
 | A15 | Borrower opens a facility over a fake wallet (wrong admin or extra spenders) | Not stopped on-chain; caught by the lender's checks | Trust assumption 1 |
+| A16 | Borrower spends the facility UTxO (Repay) alongside a wallet spend, so its unclaimed repayments count as money the borrower "brought in", and takes that much loan money to themselves. Same with a payee's own input | Rejected | Covenant rule 4 counts only inputs that are neither the wallet nor an approved place; `covenant_test.ak` `repay_cannot_release_unclaimed_to_borrower`, `payee_input_is_not_an_allowance` |
+| A17 | Anyone stuffs a defaulted wallet with tokens so that foreclosure exceeds the execution or size limits and the lender can never recover | Foreclosure still fits | Foreclose compares the refund in one linear pass (§5). The client falls back to reference scripts for the wallet's own scripts. `lifecycle.test.ts` forecloses a wallet holding about 1,500 deposited tokens and checks it against the network limits |
+| A18 | Anyone pushes ADA into the covenant's or the admin's reward account so that every withdraw-0 invocation, and closing the wallet, fails | No effect | The client withdraws each account's exact balance; the covenant approves its own withdrawal when the wallet's NFT burns (§5). Tested in `lifecycle.test.ts` and `covenant_test.ak` `approves_withdrawal_when_wallet_closes` |
+| A19 | Someone opens a facility naming another person as its borrower | Rejected | Open requires the borrower's authorization; `facility_test.ak` `create_fails_without_borrower_signature` |
+| A20 | A griefer registers the facility's covenant (or admin) credential first with a legacy certificate, which needs no witness, to block Open (or Prepare) | Retry succeeds | Open unregisters and re-registers the covenant in one transaction, which the covenant allows; the borrower collects the griefer's deposit. Prepare is skipped when the admin is already registered. Exercised on the devnet in `bollard.integration.test.ts` |
 
 ## Known limitations
 
@@ -72,10 +77,18 @@
 - **`wallet_admin` stays registered for good.** Its publish handler accepts
   registration only, so the stake-credential deposit paid at Prepare is not
   refunded. The covenant's deposit is refunded when the wallet closes.
-- **Anyone can register a facility's `wallet_admin` first.** That only spends
-  their own deposit; the borrower's Prepare transaction then fails because
-  the credential is already registered, and the borrower can go straight to
-  Open.
+- **The covenant's registration deposit goes to whoever closes the wallet.**
+  The borrower pays it at Open. Release and Cancel are the borrower's own
+  transactions, so it comes back to them; in a foreclosure it is the
+  forecloser's tip for doing it.
+- **Anyone can deposit into the wallet,** as the library allows (`depositors`
+  is empty, meaning open). Each deposit spends and recreates the wallet UTxO,
+  so a borrower's payment built on the old one fails and has to be rebuilt.
+  A griefer can delay payments that way, paying a fee each time, but cannot
+  block them or take anything. Deposited tokens go back to the borrower at
+  foreclosure (A17).
+- **Rewards pushed into the covenant's account during an ADA loan stay in the
+  wallet** under the covenant, like the loan, until the wallet closes.
 - **The payee list is fixed at Open.** Changing suppliers means repaying or
   opening another facility.
 - **No partial instalments.** Each Repay must bring at least one full

@@ -91,19 +91,28 @@ export function OpenFacility(props: {
       return;
     }
     // Two transactions: register the facility's wallet admin, then open.
+    // When the admin is already registered, the first step opens directly.
     let seed: Parameters<Bollard["open"]>[0]["seed"] | null = null;
-    const prepared = await run("Prepare the facility", async () => {
+    let id = "";
+    let openedFirst = false;
+    const prepared = await run("Prepare the facility", async (relabel) => {
       const p = await client.prepare();
       seed = p.seed;
-      return p.built;
-    });
-    if (!prepared || !seed) return;
-    let id = "";
-    const opened = await run("Open the facility", async () => {
-      const o = await client.open({ seed: seed!, walletConfig: walletConfig!, terms });
+      if (p.built) return p.built;
+      relabel("Open the facility");
+      const o = await client.open({ seed: p.seed, walletConfig: walletConfig!, terms });
       id = o.id;
+      openedFirst = true;
       return o.built;
     });
+    if (!prepared || !seed) return;
+    const opened = openedFirst
+      ? prepared
+      : await run("Open the facility", async () => {
+          const o = await client.open({ seed: seed!, walletConfig: walletConfig!, terms });
+          id = o.id;
+          return o.built;
+        });
     if (opened) {
       await waitForTx(client.provider, opened, client.facilityAddress).catch(() => undefined);
       props.onOpened(id);

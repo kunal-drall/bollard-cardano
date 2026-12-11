@@ -104,8 +104,18 @@ export class Emulator implements IFetcher, ISubmitter {
     return [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST];
   }
 
-  async fetchAccountInfo(): Promise<AccountInfo> {
-    return { active: true, balance: "0", rewards: "0", withdrawals: "0" };
+  /** Reward balances by reward address, for tests that push rewards into one. */
+  readonly rewards = new Map<string, bigint>();
+  /**
+   * Reward addresses to report as registered, for tests of a credential
+   * registered beforehand. Others read as unregistered; the emulator does not
+   * track certificates itself.
+   */
+  readonly registered = new Set<string>();
+
+  async fetchAccountInfo(address: string): Promise<AccountInfo> {
+    const rewards = (this.rewards.get(address) ?? 0n).toString();
+    return { active: this.registered.has(address), balance: rewards, rewards, withdrawals: "0" };
   }
 
   async get(url: string): Promise<unknown> {

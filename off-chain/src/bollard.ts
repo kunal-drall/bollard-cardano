@@ -5,13 +5,16 @@
 import {
   type Asset,
   type BuiltTx,
+  certificate,
   guard,
+  mConStr0,
   mint,
   deserializeDatum,
   networkConfig,
   type NetworkInput,
   output,
   type PartEntry,
+  type PlutusScript,
   type PlutusScriptInput,
   referenceInput,
   resolveNativeScriptHash,
@@ -23,17 +26,19 @@ import {
   type TxWallet,
   type UTxO,
   validity,
+  withdrawal,
 } from "@meshsdk/core";
 import {
-  authorizationParts,
-  invokeWithdrawalScript,
+  deregisterWithdrawalScript,
   registerWithdrawalScript,
   SETTINGS_TOKEN_NAME,
-  walletCloseParts,
+  walletBurnRedeemer,
+  walletCloseRedeemer,
   walletDatumToData,
   walletDepositParts,
   walletMintRedeemer,
   walletSpendRedeemer,
+  withdrawalScriptAddress,
 } from "@contracts-library/meshjs";
 import {
   type Credential,
@@ -99,6 +104,18 @@ export type Facility = {
   datum: FacilityDatum;
   scripts: FacilityScripts;
 };
+
+/** Reference-script UTxOs of a facility's wallet and covenant scripts. */
+export type WalletScriptRefs = { wallet: OutRef; covenant: OutRef };
+
+/**
+ * Whether the builder refused a transaction for exceeding the size limit. A
+ * foreclosure does when the wallet was stuffed with tokens: publish the
+ * wallet's scripts (`publishWalletScripts`) and foreclose with them.
+ */
+export function tooLarge(e: unknown): boolean {
+  return /bytes, more than the \d+ allowed/.test(e instanceof Error ? e.message : String(e));
+}
 
 export type FacilityTerms = {
   /** Loan asset: `""`/`""` for ADA, else a policy id and hex asset name. */
@@ -366,15 +383,70 @@ export class Bollard {
     return keyHashes.map((keyHash) => guard.pubKey({ keyHash }));
   }
 
-  private closeWallet(f: Facility, walletUtxo: UTxO): PartEntry[] {
-    return walletCloseParts({
-      script: f.scripts.wallet,
-      walletTokenName: f.id,
-      walletUtxo,
-      admin: { kind: "script", hash: f.scripts.adminHash },
-      authorizer: { scriptCbor: f.scripts.admin.code },
-      deregisterScripts: [f.scripts.covenant],
-    });
+  /**
+   * Close the wallet: its admin approves, the covenant is unregistered. A
+   * reward account can only be unregistered empty, so any balance someone
+   * pushed into the covenant's is withdrawn here (the covenant approves any
+   * transaction that burns the wallet's NFT). With `refs`, the wallet and
+   * covenant scripts come from reference inputs instead of the transaction.
+   */
+  private async closeWallet(f: Facility, walletUtxo: UTxO, refs?: WalletScriptRefs): Promise<PartEntry[]> {
+    const [admin, covenantBalance, walletScript, covenantScript] = await Promise.all([
+      this.invokeScript(f.scripts.admin),
+      this.rewardBalance(f.scripts.covenant),
+      refs ? this.referenced(refs.wallet) : f.scripts.wallet,
+      refs ? this.referenced(refs.covenant) : f.scripts.covenant,
+    ]);
+    return [
+      // The library's walletCloseParts, with the wallet script possibly by
+      // reference: Close the wallet and burn its NFT.
+      spend.plutus({ utxo: walletUtxo, script: walletScript, redeemer: { data: walletCloseRedeemer() } }),
+      mint.plutus({ script: walletScript, redeemer: { data: walletBurnRedeemer() }, assets: { [f.id]: -1n } }),
+      admin,
+      covenantBalance > 0n ? this.withdrawFrom(covenantScript, covenantBalance) : [],
+      certificate.stakeDeregistration({
+        stake: { type: "SCRIPT", value: f.scripts.covenantHash },
+        witness: { plutus: covenantScript, redeemer: { data: mConStr0([]) } },
+      }),
+    ];
+  }
+
+  private async referenced(ref: OutRef): Promise<PlutusScriptInput> {
+    return { reference: await this.findUtxo(ref), version: "V3" };
+  }
+
+  /**
+   * Run a withdraw-0 script. The ledger only accepts a withdrawal of a reward
+   * account's whole balance, which is normally 0, but anyone can push ADA
+   * into a script's account (a stake pool's deposit refund, for one), so the
+   * current balance is read and withdrawn.
+   */
+  private async invokeScript(script: PlutusScript): Promise<PartEntry> {
+    return this.withdrawFrom(script, await this.rewardBalance(script));
+  }
+
+  private withdrawFrom(script: PlutusScriptInput, amount: bigint): PartEntry {
+    return withdrawal.plutus({ script, redeemer: { data: mConStr0([]) }, amount });
+  }
+
+  /** Whether a script's stake credential is registered. */
+  private async isRegistered(script: PlutusScript): Promise<boolean> {
+    try {
+      const info = await this.provider.fetchAccountInfo(withdrawalScriptAddress(script, this.networkId));
+      return info?.active === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A script's withdrawable rewards; 0 when the provider has no record. */
+  private async rewardBalance(script: PlutusScript): Promise<bigint> {
+    try {
+      const info = await this.provider.fetchAccountInfo(withdrawalScriptAddress(script, this.networkId));
+      return BigInt(info?.rewards ?? "0");
+    } catch {
+      return 0n;
+    }
   }
 
   /**
@@ -388,10 +460,18 @@ export class Bollard {
     walletKeeps: Asset[],
     until: number,
   ): Promise<PartEntry[]> {
-    const cfg = await this.walletConfigUtxo(f.datum.walletConfig);
+    const [cfg, rewards] = await Promise.all([
+      this.walletConfigUtxo(f.datum.walletConfig),
+      this.rewardBalance(f.scripts.covenant),
+    ]);
+    // Rewards withdrawn alongside an ADA loan stay in the wallet: the
+    // covenant would count them as loan money leaving it.
+    if (rewards > 0n && loanUnit(f.datum) === "lovelace") {
+      walletKeeps = adjust(walletKeeps, "lovelace", rewards);
+    }
     return [
       this.memberGuards(signers),
-      invokeWithdrawalScript(f.scripts.covenant),
+      this.withdrawFrom(f.scripts.covenant, rewards),
       validity({ invalidHereafter: this.upperBound(until).slot }),
       spend.plutus({
         utxo: walletUtxo,
@@ -412,12 +492,16 @@ export class Bollard {
    * output: it puts a fixed 1.5 ADA there, which is just short of the minimum
    * once the datum lists a spender and the NFT has a 32-byte name.
    */
-  private walletMint(s: FacilityScripts, seedUtxo: UTxO): PartEntry[] {
+  private async walletMint(s: FacilityScripts, seedUtxo: UTxO): Promise<PartEntry[]> {
     return [
-      authorizationParts(
-        { kind: "script", hash: s.adminHash },
-        { scriptCbor: s.admin.code },
-      ),
+      await this.invokeScript(s.admin),
+      // The wallet mint needs the covenant registered here, with its witness.
+      // A legacy registration certificate needs none, so a griefer who sees
+      // this transaction can register the covenant first and make it fail.
+      // The retry unregisters it and registers it again, which the covenant
+      // allows when the same transaction re-registers it; the griefer's
+      // deposit comes back to the borrower.
+      (await this.isRegistered(s.covenant)) ? deregisterWithdrawalScript(s.covenant) : [],
       registerWithdrawalScript(s.covenant),
       mint.plutus({
         script: s.wallet,
@@ -474,22 +558,48 @@ export class Bollard {
   }
 
   /**
+   * Publish a facility's wallet and covenant scripts as reference scripts at
+   * your own address. Needed only to foreclose a wallet someone stuffed with
+   * tokens: its refund output then leaves no room for the scripts inline
+   * under the transaction size limit. The ADA stays yours; spend those
+   * outputs afterwards to get it back.
+   */
+  async publishWalletScripts(f: Facility): Promise<{ built: BuiltTx; refs: WalletScriptRefs }> {
+    const me = await this.me();
+    const holding = (s: PlutusScript) =>
+      [{ unit: "lovelace", quantity: (((BigInt(s.code.length / 2 + 300) * 4310n) / 1_000_000n + 1n) * 1_000_000n).toString() }];
+    const built = await this.build([
+      output({ label: "wallet script", address: me.address, value: holding(f.scripts.wallet), scriptRef: f.scripts.wallet }),
+      output({ label: "covenant script", address: me.address, value: holding(f.scripts.covenant), scriptRef: f.scripts.covenant }),
+    ]);
+    const at = (label: string) => {
+      const o = built.outputs.find((x) => x.label === label);
+      if (!o) throw new Error(`The ${label} output is missing`);
+      return { txHash: built.txHash, outputIndex: o.outputIndex };
+    };
+    return { built, refs: { wallet: at("wallet script"), covenant: at("covenant script") } };
+  }
+
+  /**
    * Step 1 for a borrower: pick the seed and register the facility's wallet
    * admin (a withdraw-0 script must be registered before it can run). The
-   * seed is kept out of this transaction so `open` can spend it.
+   * seed is kept out of this transaction so `open` can spend it. `built` is
+   * absent when the admin is already registered.
    */
-  async prepare(seed?: OutRef): Promise<{ built: BuiltTx; seed: OutRef; id: string }> {
+  async prepare(seed?: OutRef): Promise<{ built?: BuiltTx; seed: OutRef; id: string }> {
     const { utxos } = await this.builder.readPayer(this.signer());
-    const pick =
-      seed ??
-      utxos
-        .filter((u) => Object.keys(u.value).length === 1)
-        .sort((a, b) => Number(BigInt(a.value.lovelace ?? 0n) - BigInt(b.value.lovelace ?? 0n)))
-        .map((u) => ({ txHash: u.txHash, outputIndex: u.outputIndex }))
-        .find((r) => BigInt(utxos.find((u) => sameRef(u, r))!.value.lovelace ?? 0n) >= 3_000_000n);
+    // Any plain-ADA UTxO of at least 3 ADA, picked at random so the facility
+    // id (and the scripts derived from it) can't be predicted before Prepare.
+    const eligible = utxos
+      .filter((u) => Object.keys(u.value).length === 1 && BigInt(u.value.lovelace ?? 0n) >= 3_000_000n)
+      .map((u) => ({ txHash: u.txHash, outputIndex: u.outputIndex }));
+    const pick = seed ?? eligible[Math.floor(Math.random() * eligible.length)];
     if (!pick) throw new Error("Need a plain-ADA UTxO of at least 3 ADA to use as the seed");
     const id = facilityId(pick);
     const admin = walletAdminScript(this.code, this.facilityHash, id);
+    // Already registered (by an earlier attempt, or anyone: it can't be
+    // unregistered): nothing to prepare, go straight to Open.
+    if (await this.isRegistered(admin)) return { seed: pick, id };
     const built = await this.build([registerWithdrawalScript(admin)], (u) => !sameRef(u, pick));
     return { built, seed: pick, id };
   }
@@ -537,7 +647,9 @@ export class Bollard {
       this.protocolState(),
     ]);
     const parts: PartEntry[] = [
-      this.walletMint(s, seedUtxo),
+      // Whoever is named as borrower signs (the facility checks it).
+      this.memberGuards([me.credential.hash]),
+      await this.walletMint(s, seedUtxo),
       mint.plutus({
         script: await this.facilitySource(),
         redeemer: { data: FacilityMint.create(input.seed) },
@@ -692,7 +804,7 @@ export class Bollard {
    * is owed) moves into the facility, the rest goes back to the borrower, and
    * the wallet closes.
    */
-  async foreclose(f: Facility): Promise<BuiltTx> {
+  async foreclose(f: Facility, refs?: WalletScriptRefs): Promise<BuiltTx> {
     const d = f.datum;
     const unit = loanUnit(d);
     const walletUtxo = await this.walletUtxo(f);
@@ -711,7 +823,7 @@ export class Bollard {
         value: adjust(f.utxo.output.amount, unit, taken),
         datum: inline({ ...d, walletClosed: true }),
       }),
-      this.closeWallet(f, walletUtxo),
+      await this.closeWallet(f, walletUtxo, refs),
       output({
         address: credentialAddress(d.borrower, this.networkId),
         value: rest,
@@ -732,7 +844,7 @@ export class Bollard {
         value: f.utxo.output.amount,
         datum: inline({ ...d, walletClosed: true }),
       }),
-      this.closeWallet(f, walletUtxo),
+      await this.closeWallet(f, walletUtxo),
     ]);
   }
 
@@ -780,7 +892,7 @@ export class Bollard {
         redeemer: { data: FacilityMint.burn() },
         assets: { [f.id]: -1n },
       }),
-      this.closeWallet(f, walletUtxo),
+      await this.closeWallet(f, walletUtxo),
     ]);
   }
 

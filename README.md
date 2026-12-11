@@ -1,5 +1,7 @@
 # Bollard
 
+[![CI](https://github.com/kunal-drall/bollard-cardano/actions/workflows/ci.yml/badge.svg)](https://github.com/kunal-drall/bollard-cardano/actions/workflows/ci.yml)
+
 **Covenant credit facilities on Cardano.** A Bollard loan is paid into a smart
 wallet that the borrower runs but cannot empty at will. Until the loan is
 repaid, that wallet can pay only the suppliers named in the loan, must keep
@@ -152,18 +154,28 @@ each facility has its own addresses; `just show <id>` prints them.
 
 ## Tests
 
-- **On-chain:** 90 Aiken checks across `facility_test.ak` and
-  `covenant_test.ak`: every redeemer's accept and reject paths, plus a shared
-  test vector for the facility id.
-- **Client:** codec round trips, plus four full lifecycles against the real
+- **On-chain:** 103 Aiken checks across `facility_test.ak` and
+  `covenant_test.ak`: every redeemer's accept and reject paths, the attacks
+  in the [threat model](spec/threat-model.md), and a shared test vector for
+  the facility id.
+- **Client:** codec round trips, plus five full lifecycles against the real
   scripts in an in-memory emulator that evaluates them: default and
-  foreclosure, repayment and release, cancellation, and a paused protocol.
-  They include the covenant rejecting payments to the borrower, to a
-  stranger, and below the reserve.
+  foreclosure, repayment and release, cancellation, a paused protocol, and an
+  Open after someone registered the covenant first. They include the
+  covenant rejecting payments to the borrower, to a stranger, and below the
+  reserve; ADA pushed into the scripts' reward accounts; and foreclosing a
+  wallet stuffed with about 1,500 tokens within the network's limits.
 - **Devnet:** `just test` starts a Yaci devnet and runs the whole lifecycle on
   it: launch the protocol, publish the reference script, mint a test
-  stablecoin, open, verify, fund, spend, a rejected self-payment, repay,
-  default, foreclose and finish.
+  stablecoin, open (after a griefer registers the covenant first), verify,
+  fund, spend, a rejected self-payment, repay, default, foreclose and finish.
+- **App:** unit tests for amount parsing and display (`frontend/src/format.test.ts`).
+- **Deployment script:** tests for the README section it writes
+  (`off-chain/src/report.test.ts`).
+
+[CI](.github/workflows/ci.yml) runs `just build` and `just test` on every
+push with the devnet required, so the end-to-end test can't skip. On the
+same devnet it then rehearses `just deploy`, demo facilities included.
 
 ## Repository layout
 

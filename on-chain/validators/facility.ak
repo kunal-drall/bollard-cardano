@@ -122,17 +122,19 @@ validator facility(settings_policy: PolicyId, settings_token_name: AssetName) {
         let taken = math.min(loan_of(wallet_value, d), outstanding(d))
         let (out, nd) = continuation(tx, own_input.output, policy, id, d)
         // Everything else in the wallet (minus its burned NFT) goes back to
-        // the borrower, in an output tagged with this facility's id.
+        // the borrower, in an output tagged with this facility's id. Linear in
+        // the wallet's size, so tokens anyone deposits cannot price
+        // foreclosure out of the transaction budget.
         let rest = wallet_value
-          |> assets.merge(assets.from_asset(d.loan_policy, d.loan_name, -taken))
-          |> assets.merge(assets.from_asset(d.wallet, id, -1))
+          |> assets.add(d.loan_policy, d.loan_name, -taken)
+          |> assets.add(d.wallet, id, -1)
         and {
           wallet_burned(tx, d.wallet, id),
           nd == FacilityDatum { ..d, wallet_closed: True },
           loan_of(out.value, d) >= loan_of(own_value, d) + taken,
           assets.lovelace_of(out.value) >= assets.lovelace_of(own_value),
           when tagged_output_to(tx.outputs, d.borrower, id) is {
-            Some(refund) -> value_geq(refund.value, rest)
+            Some(refund) -> returns_all(refund.value, rest)
             None -> False
           },
         }
@@ -206,6 +208,8 @@ fn validate_open(
   let d = facility_datum(out)
   and {
     !params.paused,
+    // Whoever is named as borrower agrees to it.
+    is_authorized(d.borrower, tx.extra_signatories, tx.withdrawals),
     dict.to_pairs(assets.tokens(tx.mint, policy)) == [Pair(id, 1)],
     out.address.payment_credential == Script(policy),
     out.reference_script == None,
@@ -253,11 +257,12 @@ fn value_kept(before: Assets, after: Assets, d: FacilityDatum) -> Bool {
   )
 }
 
-/// `left` holds at least every quantity in `right`.
-fn value_geq(left: Assets, right: Assets) -> Bool {
-  right
-    |> assets.flatten
-    |> list.all(fn((p, n, q)) { assets.quantity_of(left, p, n) >= q })
+/// `refund` carries exactly the tokens of `rest` and at least its ADA. One
+/// linear comparison, however many tokens the wallet holds.
+fn returns_all(refund: Assets, rest: Assets) -> Bool {
+  assets.without_lovelace(refund) == assets.without_lovelace(rest) && assets.lovelace_of(
+    refund,
+  ) >= assets.lovelace_of(rest)
 }
 
 /// The beacon leaves circulation.

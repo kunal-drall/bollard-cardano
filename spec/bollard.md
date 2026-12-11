@@ -108,13 +108,13 @@ ADA, the beacon and the loan asset.
 
 | Tx | Facility redeemer | Who | Rules |
 | --- | --- | --- | --- |
-| **Prepare** | n/a | borrower | Registers the `wallet_admin(facility_policy, facility_id)` stake credential. This needs a transaction of its own, because the admin must be registered before the wallet mint can invoke it. |
-| **Open** | mint `Create{seed}` | borrower | Spends `seed` and mints the beacon. Creates the facility (`Open`, `d.seed = seed`, `paid 0`, `funded_at 0`, `wallet_closed False`) and, in the same transaction, the smart wallet (NFT `facility_id`, `spenders = [covenant ↦ 0]`, `depositors = []`), and registers `covenant`. Not paused; terms valid (`principal`, `installment`, `n`, `interval > 0`, `n*installment ≥ principal`, `grace ≥ min_grace_ms`); `payees` non-empty; the wallet NFT `(wallet, facility_id)` is minted in this transaction. |
+| **Prepare** | n/a | borrower | Registers the `wallet_admin(facility_policy, facility_id)` stake credential. This needs a transaction of its own, because the admin must be registered before the wallet mint can invoke it. The client picks the seed at random among the borrower's plain-ADA UTxOs of at least 3 ADA, and skips this step when the admin is already registered. |
+| **Open** | mint `Create{seed}` | borrower | Spends `seed` and mints the beacon. Creates the facility (`Open`, `d.seed = seed`, `paid 0`, `funded_at 0`, `wallet_closed False`) and, in the same transaction, the smart wallet (NFT `facility_id`, `spenders = [covenant ↦ 0]`, `depositors = []`), and registers `covenant`. The borrower authorizes it (signature, or withdrawal for a script credential). Not paused; terms valid (`principal`, `installment`, `n`, `interval > 0`, `n*installment ≥ principal`, `grace ≥ min_grace_ms`); `payees` non-empty; the wallet NFT `(wallet, facility_id)` is minted in this transaction. |
 | **Fund** | `Fund{lender}` | lender | `Open → Active`. Not paused. `fee = principal * min(fee_bps, 200) / 10000`. The wallet is spent with `Deposit` and its loan-asset balance rises by at least `principal - fee`. When `fee > 0`, an output at `treasury`, tagged with inline datum `facility_id`, carries at least `fee`. `funded_at` is the finite validity **upper** bound. If `lender` was fixed at Open, the redeemer must match it. |
 | **Spend** | n/a (wallet `Spend`) | borrower | `covenant` rules (§6). The facility is a reference input. |
 | **Repay** | `Repay` | anyone | `Active`. The facility gains at least `installment` of the loan asset; `paid + 1`, and `Repaid` once `paid = n`. A late repayment is accepted until someone marks the default. |
 | **MarkDefault** | `MarkDefault` | anyone | `Active` and validity lower bound `> due(paid+1) + grace_ms` (finite). Status becomes `Defaulted`; value unchanged. |
-| **Foreclose** | `Foreclose` | anyone | `Defaulted`, wallet not yet closed. The wallet is closed through `wallet_admin`, which burns its NFT. The facility gains `taken = min(wallet loan balance, outstanding)`. An output at the borrower's credential, tagged with `facility_id`, receives the wallet's whole value minus `taken`. Sets `wallet_closed`. |
+| **Foreclose** | `Foreclose` | anyone | `Defaulted`, wallet not yet closed. The wallet is closed through `wallet_admin`, which burns its NFT. The facility gains `taken = min(wallet loan balance, outstanding)`. An output at the borrower's credential, tagged with `facility_id`, carries exactly the wallet's other tokens (all of them except its NFT and `taken`) and at least the rest of its ADA. That check is linear in the wallet's size, so tokens anyone deposits cannot price foreclosure out of the execution budget. Sets `wallet_closed`. |
 | **Release** | `Release` | borrower | `Repaid` and the borrower authorized. The wallet closes (NFT burned) and its funds go wherever the borrower chooses. Sets `wallet_closed`. |
 | **Claim** | `Claim` | lender | Any status after Open. The lender may withdraw the facility's loan asset; the datum is unchanged and the beacon and minimum ADA stay. |
 | **Finish** | `Finish` (burn) | lender | `Repaid` or `Defaulted` with `wallet_closed`. Burns the beacon. |
@@ -131,6 +131,40 @@ one of these holds:
 Every one of those facility redeemers requires the wallet NFT to be burned, so
 an active loan's wallet can never be reconfigured (`UpdatePermissions`) or
 closed outside these paths.
+
+A withdraw-0 script runs as a withdrawal of its reward account's whole
+balance, which is normally 0. Anyone can push ADA into a script's reward
+account (a stake pool's deposit refund goes wherever its owner names), so the
+client reads each balance and withdraws exactly that. For an ADA loan, what a
+Spend withdraws from the covenant's account stays in the wallet. A reward
+account can only be unregistered empty, so the covenant also approves any
+transaction that burns the wallet's NFT (only an admin-approved `Close` can):
+a Close then withdraws the covenant's balance and unregisters it.
+
+### Registration by someone else
+
+A legacy registration certificate needs no witness, so anyone can register a
+script's stake credential. That cannot take over a script, but it could block
+a step that registers one:
+
+- `wallet_admin` only accepts registration, so Prepare is skipped when the
+  admin is already registered (by an earlier attempt or anyone else).
+- The wallet mint requires the covenant to be registered **with its witness**
+  in the Open transaction. If someone registered it first, Open unregisters
+  and registers it again in one transaction. The covenant accepts an
+  unregistration that the same transaction undoes, and the borrower collects
+  the other party's deposit.
+
+### Large wallets
+
+Deposits into the wallet are open to anyone, and a defaulted wallet cannot
+send tokens out, so a wallet can be stuffed with tokens before foreclosure.
+Every token goes back in the borrower's refund output, which at the
+maximum output size (5,000 bytes of value) leaves no room for the wallet and
+covenant scripts inline. The client then publishes those two scripts as
+reference scripts at the forecloser's own address first (the ADA stays
+theirs) and forecloses with them. The test with about 1,500 tokens uses about
+1.1M of the 16.5M memory budget and 6.9 KB of the 16 KB size limit.
 
 ### Reference script
 
@@ -175,10 +209,12 @@ reference input.
 3. **Reserve**: the wallet continuation holds at least `installment` of the
    loan asset.
 4. **Use of proceeds** (loan asset only):
-   `sent to unapproved outputs ≤ brought in by non-wallet inputs + minted − (fee if the loan asset is ADA)`.
+   `sent to unapproved outputs ≤ brought in by other inputs + minted − (fee if the loan asset is ADA)`.
    An output counts as approved if its payment credential is in `payees`, or
    if it carries the facility beacon (repayment). Outputs at the wallet's own
-   credential are the continuation.
+   credential are the continuation. Inputs from the wallet or from approved
+   places don't count as brought in: the facility's unclaimed repayments and
+   a payee's own funds are not the borrower's to take.
 
 **Why rule 4 instead of the library `full_recipient_allow_list`:** that
 script checks *every* output, including the change of whoever pays the fee.

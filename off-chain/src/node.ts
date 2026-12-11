@@ -239,10 +239,21 @@ export async function topupOnDevnet(
   provider: ChainProvider,
   address: string,
   ada: string,
+  timeoutMs = 120_000,
 ): Promise<boolean> {
-  if (provider instanceof YaciProvider) {
-    await provider.addressTopup(address, ada);
-    return true;
+  if (!(provider instanceof YaciProvider)) return false;
+  // The devnet faucet answers HTTP 500 "Topup failed" while its previous
+  // top-up is still settling, so retry until it accepts.
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      await provider.addressTopup(address, ada);
+      return true;
+    } catch (e) {
+      if (Date.now() > deadline) {
+        throw new Error(`The devnet faucet refused ${ada} ADA for ${address}: ${JSON.stringify(e).slice(0, 300)}`);
+      }
+      await new Promise((r) => setTimeout(r, 3_000));
+    }
   }
-  return false;
 }

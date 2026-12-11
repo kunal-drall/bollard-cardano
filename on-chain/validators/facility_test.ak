@@ -1,7 +1,10 @@
 //// Tests for the `facility` validator: one happy path per redeemer, plus the
 //// attacks from `spec/threat-model.md`.
 
+use aiken/collection/list
+use aiken/crypto
 use aiken/interval
+use aiken/primitive/bytearray
 use bollard/fixtures.{
   active_datum, ada, beacon, borrower_pkh, facility_input, facility_output,
   facility_policy, facility_ref, funded_at, grace_ms, id, interval_ms, key_input,
@@ -67,6 +70,13 @@ test create_ok() {
 
 test create_fails_when_paused() fail {
   run_mint(Create { seed: seed() }, open_tx(open_datum(), True))
+}
+
+test create_fails_without_borrower_signature() fail {
+  // Naming someone else as borrower, e.g. a business lenders trust.
+  let t =
+    Transaction { ..open_tx(open_datum(), False), extra_signatories: [stranger_pkh] }
+  run_mint(Create { seed: seed() }, t)
 }
 
 test create_fails_without_seed() fail {
@@ -477,6 +487,53 @@ test foreclose_fails_without_closing_wallet() fail {
   let refund = tagged_output(borrower_pkh, ada(3_000_000) |> plus(loan(280)))
   let t = Transaction { ..foreclose_tx(1_000, 720, refund), mint: assets.zero }
   run(defaulted(), Foreclose, t)
+}
+
+// Anyone can deposit tokens into the wallet (its deposits are open), and
+// once it is frozen nobody can take them out. Foreclosure must stay cheap
+// enough to build however many there are, and must return them all.
+
+/// `n` distinct native policies with one token each.
+fn deposited_tokens(n: Int) -> assets.Assets {
+  list.foldl(
+    list.range(1, n),
+    assets.zero,
+    fn(i, acc) {
+      assets.add(acc, crypto.blake2b_224(bytearray.from_int_big_endian(i, 4)), "", 1)
+    },
+  )
+}
+
+fn foreclose_with_tokens(in_wallet: assets.Assets, refunded: assets.Assets) -> Transaction {
+  let refund =
+    tagged_output(
+      borrower_pkh,
+      ada(3_000_000) |> plus(loan(280)) |> plus(refunded),
+    )
+  let t = foreclose_tx(1_000, 720, refund)
+  expect [facility_in, wallet_in] = t.inputs
+  let wallet_in =
+    Input {
+      ..wallet_in,
+      output: Output {
+        ..wallet_in.output,
+        value: plus(wallet_in.output.value, in_wallet),
+      },
+    }
+  Transaction { ..t, inputs: [facility_in, wallet_in] }
+}
+
+test foreclose_ok_with_150_deposited_tokens() {
+  let tokens = deposited_tokens(150)
+  run(defaulted(), Foreclose, foreclose_with_tokens(tokens, tokens))
+}
+
+test foreclose_fails_when_closer_keeps_deposited_tokens() fail {
+  run(defaulted(), Foreclose, foreclose_with_tokens(deposited_tokens(10), assets.zero))
+}
+
+test foreclose_fails_when_refund_adds_tokens() fail {
+  run(defaulted(), Foreclose, foreclose_with_tokens(assets.zero, deposited_tokens(1)))
 }
 
 test foreclose_fails_when_active() fail {

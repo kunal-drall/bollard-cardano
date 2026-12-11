@@ -8,12 +8,13 @@
 
 import { existsSync } from "node:fs";
 import { config as loadDotenv } from "dotenv";
-import { type BuiltTx, deserializeAddress, MeshWallet, YaciProvider } from "@meshsdk/core";
+import { type BuiltTx, certificate, deserializeAddress, MeshWallet, TxBuilder, YaciProvider } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 import { Bollard } from "./bollard.js";
 import { dueAt } from "./codec.js";
-import { hasBundledBlueprint } from "./contract.js";
-import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
+import { getBundledCode, hasBundledBlueprint } from "./contract.js";
+import { facilityScripts } from "./scripts.js";
+import { resolveNetwork, topupOnDevnet, waitForTx, waitUntil } from "./node.js";
 import { chainTime, launchProtocol, launchWalletConfig, protocolRefFor } from "./settings.js";
 
 for (const path of ["../.env", ".env.local", ".env"]) {
@@ -81,9 +82,9 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
       await wallet.init();
       const address = await wallet.getChangeAddress();
       // Yaci tops up in ADA: a small UTxO for collateral, larger ones to spend.
-      await provider.addressTopup(address, "10");
-      await provider.addressTopup(address, "5000");
-      await provider.addressTopup(address, "5000");
+      await topupOnDevnet(provider, address, "10");
+      await topupOnDevnet(provider, address, "5000");
+      await topupOnDevnet(provider, address, "5000");
       await poll(() => provider.fetchAddressUTxOs(address), (u) => u.length >= 3);
       return { wallet, address, keyHash: deserializeAddress(address).pubKeyHash };
     };
@@ -137,7 +138,18 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
     const cfg = await launchWalletConfig({ provider, wallet: borrower.wallet, network });
     await send("launch the borrower's wallet config", async () => cfg.built);
     const prepared = await b.prepare();
-    await send("prepare the facility", async () => prepared.built);
+    await send("prepare the facility", async () => prepared.built!);
+    // A griefer registers the facility's covenant first, with a legacy
+    // certificate that needs no witness. Open still goes through: it
+    // unregisters the covenant and registers it again (and the borrower gets
+    // the griefer's deposit).
+    const covenant = facilityScripts(getBundledCode(), b.facilityHash, prepared.seed, cfg.ref.policyId, 0).covenantHash;
+    await send("register the covenant first (griefer)", () =>
+      new TxBuilder({ network, provider }).build(
+        [certificate.legacyStakeRegistration({ stake: { type: "SCRIPT", value: covenant } })],
+        { payer: operator.wallet },
+      ),
+    );
     const opened = await b.open({
       seed: prepared.seed,
       walletConfig: cfg.ref.policyId,

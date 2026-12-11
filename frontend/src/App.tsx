@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   deployment,
   envProviderKey,
+  explainError,
   explorerTx,
   makeClient,
   makeProvider,
@@ -22,7 +23,11 @@ const DOCS_URL = "https://github.com/kunal-drall/bollard-cardano#readme";
 
 export type Me = { address: string; keyHash: string };
 export type Built = Awaited<ReturnType<Bollard["fund"]>>;
-export type Run = (label: string, build: () => Promise<Built>) => Promise<string | null>;
+/** Build, sign, submit and wait for one transaction; `relabel` renames the step shown. */
+export type Run = (
+  label: string,
+  build: (relabel: (label: string) => void) => Promise<Built>,
+) => Promise<string | null>;
 
 type Status =
   | { kind: "idle" }
@@ -76,14 +81,18 @@ export function App() {
       setMe(null);
       return;
     }
-    client.me().then(setMe, (e) => setStatus({ kind: "error", text: (e as Error).message }));
+    client.me().then(setMe, (e) => setStatus({ kind: "error", text: explainError(e) }));
   }, [client, wallet]);
 
-  const run: Run = async (label, build) => {
+  const run: Run = async (name, build) => {
     if (!provider) return null;
+    let label = name;
     try {
       setStatus({ kind: "busy", text: `${label}: building the transaction` });
-      const built = await build();
+      const built = await build((next) => {
+        label = next;
+        setStatus({ kind: "busy", text: `${label}: building the transaction` });
+      });
       setStatus({ kind: "busy", text: `${label}: approve it in your wallet` });
       await built.sign();
       await built.submit();
@@ -93,7 +102,7 @@ export function App() {
       await refresh();
       return built.txHash;
     } catch (e) {
-      setStatus({ kind: "error", text: `${label} failed: ${readable(e)}` });
+      setStatus({ kind: "error", text: `${label} failed: ${explainError(e)}` });
       return null;
     }
   };
@@ -210,15 +219,6 @@ export function App() {
   );
 }
 
-function readable(e: unknown): string {
-  const m = e instanceof Error ? e.message : String(e);
-  if (/script evaluation failed/i.test(m)) {
-    return "a Bollard script rejected this transaction (the covenant or facility rules do not allow it)";
-  }
-  if (/user declined|declined|rejected by user/i.test(m)) return "you declined to sign";
-  return m.length > 240 ? `${m.slice(0, 240)}…` : m;
-}
-
 function BollardMark() {
   return (
     <svg viewBox="0 0 16 20" width="14" height="18" aria-hidden="true">
@@ -269,7 +269,7 @@ function Connect(props: {
                   }
                   props.onConnect(wallet);
                 } catch (e) {
-                  props.onError(`Could not connect ${w.name}: ${(e as Error).message}`);
+                  props.onError(`Could not connect ${w.name}: ${explainError(e)}`);
                 }
               }}
             >

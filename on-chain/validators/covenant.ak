@@ -11,8 +11,9 @@ use bollard/utils.{
 }
 use cardano/address.{Credential, Script}
 use cardano/assets.{AssetName, PolicyId}
-use cardano/certificate.{Certificate}
+use cardano/certificate.{Certificate, UnregisterCredential}
 use cardano/transaction.{Output, Transaction}
+use contracts_library/smart_wallet/checks
 use contracts_library/smart_wallet/withdrawal
 use contracts_library/smart_wallet/withdrawal_scripts/hidden_outflow_logic.{
   no_hidden_outflows,
@@ -25,9 +26,19 @@ validator covenant(
   facility_id: AssetName,
 ) {
   /// Registered when the wallet is created (stateless: its `Data` is `0`);
-  /// unregistered when the wallet closes.
+  /// unregistered when the wallet closes. Also unregistered in a transaction
+  /// that registers it again (it ends as it was): a legacy registration
+  /// certificate needs no witness, so anyone can register this credential
+  /// before the Open that creates the wallet, and the wallet mint needs it
+  /// registered, with this witness, in that Open. Checked first, because the
+  /// library's rule expects a wallet input, which an Open does not have.
   publish(_redeemer: Data, certificate: Certificate, self: Transaction) {
-    withdrawal.reference_publish(
+    let undone_here = when certificate is {
+      UnregisterCredential { credential: Script(own_hash), .. } ->
+        checks.script_reregistered(own_hash, self)
+      _ -> False
+    }
+    undone_here || withdrawal.reference_publish(
       certificate,
       self,
       wallet,
@@ -37,9 +48,15 @@ validator covenant(
     )
   }
 
+  /// Runs on every wallet `Spend`. It also approves any transaction that
+  /// burns the wallet's NFT: only an admin-authorised `Close` can, and the
+  /// facility checks those. Without that, a reward balance pushed into this
+  /// script's stake account (a pool deposit refund, say) could never be
+  /// withdrawn, the account never unregistered, and the wallet never closed.
   withdraw(_redeemer: Data, account: Credential, self: Transaction) {
     expect Script(own_hash) = account
-    withdrawal.reference_withdraw(
+    expect Script(wallet_hash) = wallet
+    assets.quantity_of(self.mint, wallet_hash, wallet_token_name) == -1 || withdrawal.reference_withdraw(
       self,
       wallet,
       wallet_token_name,
@@ -104,10 +121,12 @@ fn before_next_due(tx: Transaction, d: FacilityDatum) -> Bool {
 }
 
 /// Use of proceeds: the loan asset reaching outputs that are neither the
-/// wallet, an approved payee nor the facility is at most what non-wallet
+/// wallet, an approved payee nor the facility is at most what the other
 /// inputs (and minting) brought in. A fee payer can take back its own change,
-/// but no loan money. When the loan asset is ADA, the fee must also come from
-/// outside the wallet.
+/// but no loan money. Inputs at approved places are ignored like outputs
+/// there: the facility's unclaimed repayments, or a payee's own funds, are not
+/// the borrower's to take. When the loan asset is ADA, the fee must also come
+/// from outside the wallet.
 fn proceeds_to_payees(
   tx: Transaction,
   wallet: Credential,
@@ -137,7 +156,7 @@ fn proceeds_to_payees(
     tx.inputs,
     0,
     fn(i, sum) {
-      if i.output.address.payment_credential == wallet {
+      if i.output.address.payment_credential == wallet || approved(i.output) {
         sum
       } else {
         sum + loan_of(i.output.value, d)

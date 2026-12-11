@@ -3,7 +3,7 @@
 // (see .env.example). Run `npx tsx src/cli.ts help` for the list.
 
 import type { BuiltTx } from "@meshsdk/core";
-import { type Bollard, type Facility, type FacilityTerms } from "./bollard.js";
+import { type Bollard, type Facility, type FacilityTerms, tooLarge } from "./bollard.js";
 import { type Credential, dueAt, loanUnit, outstanding } from "./codec.js";
 import { getBundledCode, hasBundledBlueprint } from "./contract.js";
 import {
@@ -311,7 +311,7 @@ async function open(args: string[]) {
     payees: payees.map(credentialOf),
   };
   const prepared = await bollard.prepare();
-  await send(prepared.built, provider, "wallet admin registered");
+  if (prepared.built) await send(prepared.built, provider, "wallet admin registered");
   const opened = await bollard.open({ seed: prepared.seed, walletConfig: config.ref.policyId, terms });
   await send(opened.built, provider, "facility opened");
   console.log(`facility id ${opened.id}`);
@@ -369,6 +369,28 @@ async function simple(
   await send(await action(bollard, f), provider, label);
 }
 
+/**
+ * Foreclose. A wallet someone stuffed with tokens is too large to foreclose
+ * with its scripts inline: they are then published as reference scripts at
+ * your own address first (the ADA stays yours).
+ */
+async function forecloseCmd(args: string[]) {
+  const env = requireEnv();
+  const { bollard, provider } = await client(env);
+  const f = await facilityArg(bollard, args[0]);
+  let built: BuiltTx;
+  try {
+    built = await bollard.foreclose(f);
+  } catch (e) {
+    if (!tooLarge(e)) throw e;
+    console.log("The wallet holds too many tokens to foreclose with its scripts inline; publishing them as reference scripts at your address first.");
+    const published = await bollard.publishWalletScripts(f);
+    await send(published.built, provider, "wallet scripts published");
+    built = await bollard.foreclose(f, published.refs);
+  }
+  await send(built, provider, "foreclosed");
+}
+
 const COMMANDS: Record<string, [string, (args: string[]) => Promise<void>]> = {
   status: ["Blueprint, configuration, protocol settings", () => status()],
   "protocol-init": ["[feeBps] [minGraceMs] [applyDelayMs]  launch protocol settings (operator)", protocolInit],
@@ -384,7 +406,7 @@ const COMMANDS: Record<string, [string, (args: string[]) => Promise<void>]> = {
   repay: ["<id> [wallet|payer]  pay the next instalment", (a) =>
     simple(a, (b, f) => b.repay(f, (a[1] as "wallet" | "payer") ?? "wallet"), "repaid")],
   "mark-default": ["<id>  record a missed instalment (anyone)", (a) => simple(a, (b, f) => b.markDefault(f), "defaulted")],
-  foreclose: ["<id>  close a defaulted wallet (anyone)", (a) => simple(a, (b, f) => b.foreclose(f), "foreclosed")],
+  foreclose: ["<id>  close a defaulted wallet (anyone)", forecloseCmd],
   release: ["<id>  close the wallet after full repayment (borrower)", (a) => simple(a, (b, f) => b.release(f), "released")],
   claim: ["<id>  collect repayments so far (lender)", (a) => simple(a, (b, f) => b.claim(f), "claimed")],
   finish: ["<id>  burn the beacon of a settled facility (lender)", (a) => simple(a, (b, f) => b.finish(f), "finished")],
