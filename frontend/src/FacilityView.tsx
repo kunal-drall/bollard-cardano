@@ -15,6 +15,7 @@ import {
   explorerAddress,
   formatAmount,
   formatDuration,
+  formatTime,
   parseAmount,
 } from "./chain";
 import { Schedule } from "./Schedule";
@@ -50,6 +51,10 @@ export function FacilityView({ f, client, me, params, now, run }: Props) {
   const nextDue = d.status === "active" ? Number(dueAt(d, d.paid + 1n)) : null;
   const defaultAfter = nextDue !== null ? nextDue + Number(d.graceMs) : null;
   const total = d.installment * d.installments;
+  const lastInstallment = d.paid + 1n === d.installments;
+  // After a repayment from the wallet, the covenant still wants the next
+  // instalment held in reserve, unless that repayment was the last one.
+  const repayFromWalletNeeds = lastInstallment ? d.installment : 2n * d.installment;
 
   return (
     <article className="facility">
@@ -90,12 +95,14 @@ export function FacilityView({ f, client, me, params, now, run }: Props) {
             )}
           </dd>
         </div>
-        <div>
-          <dt>Repaid, not yet collected</dt>
-          <dd>
-            {formatAmount(collected > 0n ? collected : 0n)} {asset}
-          </dd>
-        </div>
+        {d.status !== "open" && (
+          <div>
+            <dt>Repaid, not yet collected</dt>
+            <dd>
+              {formatAmount(collected > 0n ? collected : 0n)} {asset}
+            </dd>
+          </div>
+        )}
       </dl>
 
       <section className="covenant">
@@ -131,8 +138,12 @@ export function FacilityView({ f, client, me, params, now, run }: Props) {
             <PayForm f={f} client={client} run={run} asset={asset} holds={walletHolds} />
             <Action
               label={`Repay ${formatAmount(d.installment)} ${asset} from the wallet`}
-              note="The wallet must still hold the following instalment afterwards."
-              disabled={!walletHolds || walletHolds < d.installment}
+              note={
+                lastInstallment
+                  ? "This is the last instalment."
+                  : `The wallet must still hold the next instalment afterwards, so it needs ${formatAmount(repayFromWalletNeeds)} ${asset}.`
+              }
+              disabled={walletHolds === null || walletHolds < repayFromWalletNeeds}
               onClick={() => run("Repay", () => client.repay(f, "wallet"))}
             />
             <Action
@@ -149,13 +160,13 @@ export function FacilityView({ f, client, me, params, now, run }: Props) {
           />
         )}
 
-        {d.status === "active" && me && defaultAfter !== null && (
+        {d.status === "active" && me && !isBorrower && defaultAfter !== null && (
           <Action
             label="Mark as defaulted"
             note={
               now > defaultAfter
                 ? "An instalment is past due and its grace period is over. Anyone may record the default."
-                : `Possible after ${new Date(defaultAfter).toLocaleString()} if instalment ${d.paid + 1n} is not paid.`
+                : `Possible after ${formatTime(defaultAfter)} if instalment ${d.paid + 1n} is not paid by then.`
             }
             disabled={now <= defaultAfter}
             onClick={() => run("Mark default", () => client.markDefault(f))}
@@ -199,16 +210,22 @@ function stateLine(d: Facility["datum"], now: number): string {
   if (d.status === "repaid") return "Repaid in full.";
   if (d.status === "defaulted") return "In default: the wallet is frozen until it is foreclosed.";
   const due = Number(d.fundedAt + (d.paid + 1n) * d.intervalMs);
-  const when = new Date(due).toLocaleString();
+  const when = formatTime(due);
   if (now > due + Number(d.graceMs)) return `Instalment ${d.paid + 1n} is overdue and out of grace.`;
   if (now > due) return `Instalment ${d.paid + 1n} is overdue (in grace).`;
   return `Next instalment due ${when}.`;
 }
 
-function Action(props: { label: string; note?: string; disabled?: boolean; onClick: () => void }) {
+function Action(props: {
+  label: string;
+  note?: string;
+  disabled?: boolean;
+  primary?: boolean;
+  onClick: () => void;
+}) {
   return (
     <div className="action">
-      <button className="secondary" disabled={props.disabled} onClick={props.onClick}>
+      <button className={props.primary ? "primary" : "secondary"} disabled={props.disabled} onClick={props.onClick}>
         {props.label}
       </button>
       {props.note && <p>{props.note}</p>}
@@ -250,6 +267,7 @@ function FundAction(props: {
         </ul>
       )}
       <Action
+        primary
         label={`Fund ${formatAmount(d.principal)} ${props.asset}`}
         note={
           fixedLender

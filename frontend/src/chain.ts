@@ -140,6 +140,17 @@ export function formatDuration(ms: bigint): string {
   return `${s} seconds`;
 }
 
+/** A point in time, e.g. "31 Dec 2026, 13:55" (local time). */
+export function formatTime(ms: number): string {
+  return new Date(ms).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function shortHash(h: string, n = 6): string {
   return h.length <= n * 2 + 1 ? h : `${h.slice(0, n)}…${h.slice(-n)}`;
 }

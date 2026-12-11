@@ -81,8 +81,10 @@ export function Schedule({ d, now, asset }: Props) {
         )}
       </svg>
       <figcaption>
-        {Number(d.paid)} of {n} instalments of {formatAmount(d.installment)} {asset} paid
-        {showGrace && `, grace ${missed ? "ran out" : "after each due date"}`}
+        {started
+          ? `${Number(d.paid)} of ${n} instalments of ${formatAmount(d.installment)} ${asset} paid`
+          : `${n} instalments of ${formatAmount(d.installment)} ${asset}, the first due one interval after funding`}
+        {showGrace && (missed ? "; the grace period ran out" : "; the hatched stretch is the grace period")}
       </figcaption>
     </figure>
   );
