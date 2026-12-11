@@ -4,7 +4,6 @@
 import {
   Bollard,
   type ChainProvider,
-  type Credential,
   type FacilityDatum,
   loanUnit,
   type OutRef,
@@ -12,6 +11,7 @@ import {
   type SettingsDeployment,
 } from "bollard-off-chain";
 import { BlockfrostProvider, BrowserWallet, KoiosProvider } from "bollard-off-chain/browser";
+import { decodeAssetName } from "./format";
 
 export type Deployment = {
   network: string;
@@ -99,65 +99,14 @@ export function rememberWalletConfig(keyHash: string, policy: string): void {
 
 // --------------------------------------------------------------- display
 
-export const DECIMALS = 6;
+export * from "./format";
 
 export function assetLabel(d: Pick<FacilityDatum, "loanPolicy" | "loanName">): string {
   if (d.loanPolicy === "") return "ADA";
   if (deployment?.testToken && d.loanPolicy === deployment.testToken.policyId) {
     return deployment.testToken.ticker;
   }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(
-      Uint8Array.from(d.loanName.match(/../g) ?? [], (h) => parseInt(h, 16)),
-    );
-  } catch {
-    return `${d.loanPolicy.slice(0, 8)}…`;
-  }
-}
-
-export function formatAmount(units: bigint): string {
-  const neg = units < 0n;
-  const v = neg ? -units : units;
-  const whole = v / 10n ** BigInt(DECIMALS);
-  const frac = (v % 10n ** BigInt(DECIMALS)).toString().padStart(DECIMALS, "0").replace(/0+$/, "");
-  const w = whole.toLocaleString("en-US");
-  return `${neg ? "−" : ""}${w}${frac ? `.${frac}` : ""}`;
-}
-
-export function parseAmount(text: string): bigint {
-  const t = text.trim().replace(/,/g, "");
-  if (!/^\d+(\.\d+)?$/.test(t)) throw new Error(`"${text}" is not an amount`);
-  const [w, f = ""] = t.split(".");
-  if (f.length > DECIMALS) throw new Error(`At most ${DECIMALS} decimals`);
-  return BigInt(w!) * 10n ** BigInt(DECIMALS) + BigInt(f.padEnd(DECIMALS, "0"));
-}
-
-export function formatDuration(ms: bigint): string {
-  const s = Number(ms) / 1000;
-  if (s % 86_400 === 0) return `${s / 86_400} day${s === 86_400 ? "" : "s"}`;
-  if (s % 3_600 === 0) return `${s / 3_600} hour${s === 3_600 ? "" : "s"}`;
-  if (s % 60 === 0) return `${s / 60} minute${s === 60 ? "" : "s"}`;
-  return `${s} seconds`;
-}
-
-/** A point in time, e.g. "31 Dec 2026, 13:55" (local time). */
-export function formatTime(ms: number): string {
-  return new Date(ms).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-export function shortHash(h: string, n = 6): string {
-  return h.length <= n * 2 + 1 ? h : `${h.slice(0, n)}…${h.slice(-n)}`;
-}
-
-export function credentialLabel(c: Credential, me?: string): string {
-  if (me && c.kind === "key" && c.hash === me) return "You";
-  return `${c.kind === "key" ? "Key" : "Script"} ${shortHash(c.hash)}`;
+  return decodeAssetName(d.loanName) ?? `${d.loanPolicy.slice(0, 8)}…`;
 }
 
 export function explorerTx(hash: string): string {

@@ -13,5 +13,10 @@ dev: _install
 build: _install
     npm run --silent build
 
+# Typecheck and unit-test the app.
+test: _install
+    npm run --silent typecheck
+    npm test
+
 clean:
     @rm -rf node_modules dist

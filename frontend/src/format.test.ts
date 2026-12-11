@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import {
+  credentialLabel,
+  decodeAssetName,
+  formatAmount,
+  formatDuration,
+  parseAmount,
+  shortHash,
+} from "./format";
+
+describe("amounts", () => {
+  it("formats smallest units with grouping and trimmed decimals", () => {
+    expect(formatAmount(0n)).toBe("0");
+    expect(formatAmount(1_000_000n)).toBe("1");
+    expect(formatAmount(1_234_500_000n)).toBe("1,234.5");
+    expect(formatAmount(1n)).toBe("0.000001");
+    expect(formatAmount(-350_000_000n)).toBe("−350");
+  });
+
+  it("parses what people type", () => {
+    expect(parseAmount("350")).toBe(350_000_000n);
+    expect(parseAmount(" 1,000.25 ")).toBe(1_000_250_000n);
+    expect(parseAmount("0.000001")).toBe(1n);
+  });
+
+  it("rejects amounts the chain would refuse", () => {
+    expect(() => parseAmount("0")).toThrow(/more than 0/);
+    expect(() => parseAmount("0.0000001")).toThrow(/decimals/);
+    expect(() => parseAmount("-5")).toThrow(/not an amount/);
+    expect(() => parseAmount("1e6")).toThrow(/not an amount/);
+    expect(() => parseAmount("")).toThrow(/not an amount/);
+  });
+
+  it("round-trips", () => {
+    for (const v of [1n, 999_999n, 1_000_000n, 123_456_789_012n]) {
+      expect(parseAmount(formatAmount(v))).toBe(v);
+    }
+  });
+});
+
+describe("durations", () => {
+  it("uses the largest whole unit", () => {
+    expect(formatDuration(86_400_000n)).toBe("1 day");
+    expect(formatDuration(14n * 86_400_000n)).toBe("14 days");
+    expect(formatDuration(3_600_000n)).toBe("1 hour");
+    expect(formatDuration(240_000n)).toBe("4 minutes");
+    expect(formatDuration(90_000n)).toBe("90 seconds");
+    expect(formatDuration(1_000n)).toBe("1 second");
+  });
+});
+
+describe("names", () => {
+  it("decodes UTF-8 asset names and refuses binary ones", () => {
+    expect(decodeAssetName("74555344")).toBe("tUSD");
+    expect(decodeAssetName("ff00")).toBeNull();
+    expect(decodeAssetName("")).toBeNull();
+    expect(decodeAssetName("abc")).toBeNull();
+  });
+
+  it("shortens hashes and labels credentials", () => {
+    const hash = "ab".repeat(28);
+    expect(shortHash(hash)).toBe("ababab…ababab");
+    expect(shortHash("abc")).toBe("abc");
+    expect(credentialLabel({ kind: "key", hash }, hash)).toBe("You");
+    expect(credentialLabel({ kind: "script", hash })).toBe("Script ababab…ababab");
+  });
+});

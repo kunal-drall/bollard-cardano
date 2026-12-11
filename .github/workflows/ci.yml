@@ -1,0 +1,49 @@
+# Builds everything and runs every test, including the end-to-end test on a
+# throwaway Yaci devnet (required here: CARDANO_INIT_REQUIRE_DEVNET turns the
+# devnet's graceful skip into a failure).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aiken-lang/setup-aiken@v1.0.4
+        with:
+          version: v1.1.24
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: extractions/setup-just@v3
+
+      - name: Install Yaci DevKit
+        run: npm install -g @bloxbean/yaci-devkit@0.12.0
+
+      - name: just build
+        run: just build
+
+      - name: just test
+        env:
+          CARDANO_INIT_REQUIRE_DEVNET: "1"
+        run: just test
+
+      - name: Keep the devnet log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: devnet-log
+          path: devnet/.yaci-devnet.log
+          if-no-files-found: ignore

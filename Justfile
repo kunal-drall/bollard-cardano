@@ -34,20 +34,29 @@ test-integration:
     @just -f devnet/Justfile test
 
 # --- Frontend (Vite + React) ---
+# It uses the client built by build-off-chain.
+build-frontend: build-off-chain
+    @echo '{{BOLD + CYAN}}▶ frontend · building · Vite{{NORMAL}}'
+    @just -f frontend/Justfile build
+
+test-frontend: build-off-chain
+    @echo '{{BOLD + CYAN}}▶ frontend · testing · Vitest{{NORMAL}}'
+    @just -f frontend/Justfile test
+
 # Build the validators and the client, then serve the app against preprod at
 # http://localhost:5173. Provider key: frontend/.env.local or paste it in the app.
-frontend: build
+frontend: build-on-chain build-off-chain
     @echo '{{BOLD + CYAN}}▶ frontend · serving · Vite{{NORMAL}}'
     @just -f frontend/Justfile dev
 
 # --- Aggregate tasks ---
-build: build-on-chain build-off-chain
+build: build-on-chain build-off-chain build-frontend
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
 
 # Build the blueprint first (consumers read ../blueprint/plutus.json), then run
 # each component's tests in role order. A fullstack `protocol` component is the
 # blueprint producer, so it builds and tests first.
-test: build-on-chain test-on-chain test-off-chain test-integration
+test: build-on-chain test-on-chain test-off-chain test-frontend test-integration
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All tests passed  {{NORMAL}}'
 
 clean:
