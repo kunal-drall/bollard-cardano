@@ -1,0 +1,187 @@
+# Bollard: covenant-enforced credit lines
+
+> Status: hackathon v1 (preprod). Not audited.
+
+Bollard lends money into a **smart wallet the borrower operates but cannot
+empty at will**. Each loan's terms are enforced on every spend from that
+wallet. The terms are written into the facility datum before the lender funds:
+
+- **Use of proceeds:** the loan asset may only be paid to approved payees, or
+  back to the loan.
+- **Debt-service reserve:** every spend must leave the next instalment in the
+  wallet.
+- **Repayment first:** once an instalment is due, the borrower can only spend
+  in a transaction that repays.
+- **Default:** after the grace period, anyone can mark the loan defaulted. The
+  wallet then freezes and is foreclosed: the lender takes what is owed and the
+  borrower gets the rest.
+
+Bollard is composed from the [contracts-library](https://github.com/input-output-hk/contracts-library)
+(v0.2.0). The table shows what Bollard reuses and what it adds.
+
+| Piece | Source | Role in Bollard |
+| --- | --- | --- |
+| `smart_wallet` | ContractsLibrary, unchanged (precompiled in `@contracts-library/meshjs`) | The borrower's wallet. A spend needs the borrower's M-of-N **and** every delegated spender script. Only the wallet's `admin` can reconfigure or close it. |
+| `settings` | ContractsLibrary, unchanged | Holds the borrower's M-of-N `WalletConfig`, which the smart wallet reads. |
+| `settings_typed` | ContractsLibrary, unchanged | Bollard protocol parameters (§2), changed only through the library's propose → delay → apply flow. |
+| withdraw-0 framework, `no_hidden_outflows`, `is_authorized`, `accept_registration` | `contracts-library-aiken` | Used inside the Bollard validators. |
+| `facility` | **new** | The loan state machine and the beacon minting policy. |
+| `wallet_admin` | **new** | The smart wallet's `admin`, one per facility. It approves a close only while the facility settles or forecloses. |
+| `covenant` | **new** | A delegated spender plugged into the smart wallet. It enforces the loan terms on every spend. |
+
+## 1. Actors
+
+- **Borrower**: operates the smart wallet through its M-of-N members, and is
+  named as a `Credential` in the facility datum.
+- **Lender**: funds the facility. It is a `Credential`, so it can be a key, a
+  multisig, a DAO or another smart wallet (library `authorization`).
+- **Payees**: the payment credentials the borrower may pay with loan funds
+  (suppliers, payroll and so on). Both sides agree on them before funding.
+- **Anyone**: can repay, mark a default once the deadline has passed, or
+  foreclose a defaulted facility.
+- **Protocol governance**: proposes and applies `settings_typed` changes.
+
+## 2. Protocol settings (`settings_typed` `current`)
+
+```
+ProtocolSettings { params: Params }        -- single field, as settings_typed requires
+Params { paused: Bool, fee_bps: Int, treasury: Address, min_grace_ms: Int }
+```
+
+- While `paused` is true, no facility can be opened or funded. Repayments,
+  defaults, foreclosure, release and claims are **never** pausable.
+- `fee_bps` is the origination fee taken from the principal at funding. The
+  `facility` validator hard-caps it at **200 bps** whatever the settings say,
+  so a governance key cannot raise it past that.
+- `min_grace_ms` is the shortest grace period a new facility may use.
+- The library's `settings_typed` does not check `apply_delay` itself, so the
+  deployment picks a positive delay. Bollard's own validators assume nothing
+  about the delay.
+
+## 3. Assets
+
+| Asset | Policy | Notes |
+| --- | --- | --- |
+| Facility beacon | `facility` (mint) | One per facility, named `facility_id = blake2b_256(cbor(seed))`. It authenticates the facility UTxO and makes every facility unique. |
+| Wallet NFT | `smart_wallet` (per wallet) | Named `facility_id`. It identifies the borrower wallet. |
+| Loan asset | any (`loan_policy`, `loan_name`) | A stablecoin or ADA (`""`, `""`). The devnet and the preprod demo use a test USD token. |
+
+## 4. Facility datum
+
+```
+FacilityDatum {
+  borrower: Credential,
+  lender: Option<Credential>,     -- fixed at Open (bilateral) or set by Fund
+  wallet: ScriptHash,             -- smart wallet script hash (payment credential = NFT policy)
+  loan_policy: PolicyId, loan_name: AssetName,
+  principal: Int,                 -- amount lent
+  installment: Int,               -- amount due each period
+  installments: Int,              -- number of periods, n
+  interval_ms: Int,
+  grace_ms: Int,
+  payees: List<Credential>,       -- approved payment credentials
+  funded_at: Int,                 -- POSIX ms, 0 until funded
+  paid: Int,                      -- instalments repaid
+  status: Open | Active | Repaid | Defaulted,
+  wallet_closed: Bool,
+}
+due(k) = funded_at + k * interval_ms       (k = 1..n)
+outstanding = (n - paid) * installment
+```
+
+Interest is implied: `n * installment - principal`. The validator requires
+`n * installment >= principal`.
+
+## 5. Transactions
+
+Every transaction that continues a facility outputs exactly one UTxO carrying
+its beacon. That output sits at the input's **full** address (payment and stake
+credential), with an inline datum and **no reference script**, and holds only
+ADA, the beacon and the loan asset.
+
+| Tx | Facility redeemer | Who | Rules |
+| --- | --- | --- | --- |
+| **Prepare** | n/a | borrower | Registers the `wallet_admin(facility_policy, facility_id)` stake credential. This needs a transaction of its own, because the admin must be registered before the wallet mint can invoke it. |
+| **Open** | mint `Create{seed}` | borrower | Spends `seed` and mints the beacon. Creates the facility (`Open`, `paid 0`, `funded_at 0`, `wallet_closed False`) and, in the same transaction, the smart wallet (NFT `facility_id`, `spenders = [covenant ↦ 0]`, `depositors = []`), and registers `covenant`. Not paused; terms valid (`principal`, `installment`, `n`, `interval > 0`, `n*installment ≥ principal`, `grace ≥ min_grace_ms`); `payees` non-empty; the wallet NFT `(wallet, facility_id)` is minted in this transaction. |
+| **Fund** | `Fund{lender}` | lender | `Open → Active`. Not paused. `fee = principal * min(fee_bps, 200) / 10000`. The wallet is spent with `Deposit` and its loan-asset balance rises by at least `principal - fee`. When `fee > 0`, an output at `treasury`, tagged with inline datum `facility_id`, carries at least `fee`. `funded_at` is the finite validity **upper** bound. If `lender` was fixed at Open, the redeemer must match it. |
+| **Spend** | n/a (wallet `Spend`) | borrower | `covenant` rules (§6). The facility is a reference input. |
+| **Repay** | `Repay` | anyone | `Active`. The facility gains at least `installment` of the loan asset; `paid + 1`, and `Repaid` once `paid = n`. A late repayment is accepted until someone marks the default. |
+| **MarkDefault** | `MarkDefault` | anyone | `Active` and validity lower bound `> due(paid+1) + grace_ms` (finite). Status becomes `Defaulted`; value unchanged. |
+| **Foreclose** | `Foreclose` | anyone | `Defaulted`, wallet not yet closed. The wallet is closed through `wallet_admin`, which burns its NFT. The facility gains `taken = min(wallet loan balance, outstanding)`. An output at the borrower's credential, tagged with `facility_id`, receives the wallet's whole value minus `taken`. Sets `wallet_closed`. |
+| **Release** | `Release` | borrower | `Repaid` and the borrower authorized. The wallet closes (NFT burned) and its funds go wherever the borrower chooses. Sets `wallet_closed`. |
+| **Claim** | `Claim` | lender | Any status after Open. The lender may withdraw the facility's loan asset; the datum is unchanged and the beacon and minimum ADA stay. |
+| **Finish** | `Finish` (burn) | lender | `Repaid` or `Defaulted` with `wallet_closed`. Burns the beacon. |
+| **Cancel** | `Cancel` (burn) | borrower | `Open` only (unfunded). Burns the beacon and closes the wallet. |
+
+`wallet_admin(facility_policy, facility_id)` approves (withdraw-0) only when
+one of these holds:
+
+1. the beacon `(facility_policy, facility_id)` is minted in this transaction
+   (Open, which creates the wallet); or
+2. the facility UTxO carrying that beacon is spent with `Foreclose`,
+   `Release` or `Cancel`.
+
+Every one of those facility redeemers requires the wallet NFT to be burned, so
+an active loan's wallet can never be reconfigured (`UpdatePermissions`) or
+closed outside these paths.
+
+## 6. Covenant (delegated spender, runs on every wallet `Spend`)
+
+Parameters: `wallet`, `wallet_token_name`, `facility_policy`, `facility_id`.
+The rule reads the facility **state after this transaction**: the
+beacon-carrying output if the facility is spent here, otherwise the facility
+reference input.
+
+| Status | Rule |
+| --- | --- |
+| `Open` | allow (the wallet holds only the borrower's own funds) |
+| `Repaid` | allow |
+| `Defaulted` | **deny**: the wallet is frozen until foreclosure |
+| `Active` | all four rules below |
+
+1. **No hidden outflows**: library `no_hidden_outflows`; no deposit-taking
+   certificates, proposals or treasury donations.
+2. **Before the next due date**: the validity upper bound is finite and
+   `< due(paid+1)`. Once an instalment is due, a spend can only succeed in a
+   transaction that also repays (which moves `paid` on, so the next due date
+   moves later).
+3. **Reserve**: the wallet continuation holds at least `installment` of the
+   loan asset.
+4. **Use of proceeds** (loan asset only):
+   `sent to unapproved outputs ≤ brought in by non-wallet inputs + minted − (fee if the loan asset is ADA)`.
+   An output counts as approved if its payment credential is in `payees`, or
+   if it carries the facility beacon (repayment). Outputs at the wallet's own
+   credential are the continuation.
+
+**Why rule 4 instead of the library `full_recipient_allow_list`:** that
+script checks *every* output, including the change of whoever pays the fee.
+The library's own e2e test therefore allow-lists the signer's change address
+(and the CSDK fee-estimation placeholder), and that would let a borrower route
+loan money to itself as "change". Rule 4 lets a fee payer get back only what
+it put in, without listing its address.
+
+## 7. Invariants
+
+- **I1**: Exactly one facility UTxO per beacon; the beacon never leaves the
+  facility address except to be burned (Cancel/Finish).
+- **I2**: While `Active`, the wallet's loan asset leaves only to payees or to
+  the facility, and only while the next instalment is not due and stays
+  reserved.
+- **I3**: An active loan's wallet cannot be closed or reconfigured; the only
+  path is Release (repaid), Foreclose (defaulted) or Cancel (unfunded).
+- **I4**: In foreclosure, the lender's recovery is capped at `outstanding`
+  and the excess goes to the borrower.
+- **I5**: `funded_at`, `paid` and the terms change only as the table in §5
+  states; time comes from finite validity bounds in the direction that
+  favours the other party.
+- **I6**: The fee is capped at 200 bps whatever the settings say.
+
+## 8. Off-chain verification (lenders)
+
+On-chain, the facility cannot recompute the hash of a parameterised script.
+So **before funding, the lender's client re-derives** the wallet script hash
+(seed, borrower settings, `facility_id`, admin = `wallet_admin(policy, id)`)
+and the covenant hash. It then checks that the on-chain wallet carries
+`spenders = [covenant ↦ 0]` and `depositors = []`. `Fund` in the off-chain
+library runs this check and refuses to build otherwise. See
+[`threat-model.md`](threat-model.md).

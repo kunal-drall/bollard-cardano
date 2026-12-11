@@ -1,0 +1,359 @@
+//// Tests for the `covenant` (delegated spender) and `wallet_admin` scripts.
+
+use aiken/interval
+use bollard/fixtures.{
+  active_datum, ada, beacon, borrower_pkh, covenant_hash, facility_input,
+  facility_output, facility_policy, facility_ref, funded_at, id, interval_ms,
+  key_input, key_output, loan, open_datum, payee_pkh, plus, stranger_pkh, tx,
+  wallet, wallet_address, wallet_input, wallet_nft, wallet_output, with_status,
+}
+use bollard/types.{
+  Cancel, Claim, Defaulted, FacilityDatum, Foreclose, Release, Repaid, Repay,
+}
+use cardano/address.{Script, VerificationKey}
+use cardano/assets
+use cardano/certificate.{RegisterCredential, UnregisterCredential}
+use cardano/transaction.{InlineDatum, Input, Output, Spend, Transaction}
+use contracts_library/smart_wallet/types.{WalletDatum} as wallet_types
+use covenant
+use wallet_admin
+
+// =================================================================== Covenant
+
+fn run(t: Transaction) -> Bool {
+  covenant.covenant.withdraw(
+    wallet(),
+    id(),
+    facility_policy,
+    id(),
+    "",
+    Script(covenant_hash),
+    t,
+  )
+}
+
+/// Last instant before instalment 1 falls due.
+const before_due = funded_at + interval_ms - 1
+
+fn payer() -> Input {
+  key_input(5, borrower_pkh, ada(5_000_000))
+}
+
+/// The borrower's wallet (1000 tUSD) pays `pay` to `to`, keeps the rest, and a
+/// key-held payer covers the fee and takes its change back.
+fn spend_tx(
+  d: FacilityDatum,
+  to: ByteArray,
+  pay: Int,
+  upper: Int,
+) -> Transaction {
+  tx(
+    [wallet_input(1_000), payer()],
+    [facility_input(d, 0)],
+    [
+      key_output(to, ada(1_500_000) |> plus(loan(pay))),
+      wallet_output(1_000 - pay),
+      key_output(borrower_pkh, ada(3_300_000)),
+    ],
+    assets.zero,
+    interval.between(funded_at, upper),
+    [borrower_pkh],
+  )
+}
+
+test spend_to_payee_ok() {
+  run(spend_tx(active_datum(0), payee_pkh, 300, before_due))
+}
+
+test spend_to_stranger_fails() fail {
+  run(spend_tx(active_datum(0), stranger_pkh, 300, before_due))
+}
+
+test spend_to_borrower_itself_fails() fail {
+  run(spend_tx(active_datum(0), borrower_pkh, 300, before_due))
+}
+
+/// The fee payer's change may not carry the wallet's loan asset.
+test payer_change_cannot_carry_loan_money() fail {
+  let t = spend_tx(active_datum(0), payee_pkh, 300, before_due)
+  let t = Transaction {
+    ..t,
+    outputs: [
+      key_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+      wallet_output(600),
+      key_output(borrower_pkh, ada(3_300_000) |> plus(loan(100))),
+    ],
+  }
+  run(t)
+}
+
+/// ...but a payer that brings its own tUSD can take exactly that back.
+test payer_takes_back_its_own_loan_asset() {
+  let t = spend_tx(active_datum(0), payee_pkh, 300, before_due)
+  let t = Transaction {
+    ..t,
+    inputs: [
+      wallet_input(1_000),
+      key_input(5, borrower_pkh, ada(5_000_000) |> plus(loan(50))),
+    ],
+    outputs: [
+      key_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+      wallet_output(700),
+      key_output(borrower_pkh, ada(3_300_000) |> plus(loan(50))),
+    ],
+  }
+  run(t)
+}
+
+/// The next instalment (360) must stay in the wallet.
+test reserve_must_be_kept() fail {
+  run(spend_tx(active_datum(0), payee_pkh, 641, before_due))
+}
+
+test reserve_exactly_kept_ok() {
+  run(spend_tx(active_datum(0), payee_pkh, 640, before_due))
+}
+
+test spend_fails_once_instalment_due() fail {
+  run(spend_tx(active_datum(0), payee_pkh, 300, before_due + 1))
+}
+
+test spend_fails_with_unbounded_upper() fail {
+  let t = Transaction {
+    ..spend_tx(active_datum(0), payee_pkh, 300, before_due),
+    validity_range: interval.after(funded_at),
+  }
+  run(t)
+}
+
+/// Past the due date, a spend that repays in the same transaction is fine:
+/// the covenant reads the facility state after the repayment.
+test overdue_spend_ok_when_it_repays() {
+  let t = tx(
+    [wallet_input(1_000), payer(), facility_input(active_datum(0), 0)],
+    [],
+    [
+      facility_output(active_datum(1), 360),
+      wallet_output(640),
+      key_output(borrower_pkh, ada(3_300_000)),
+    ],
+    assets.zero,
+    interval.between(funded_at, before_due + 5_000),
+    [borrower_pkh],
+  )
+  run(t)
+}
+
+test spend_fails_when_defaulted() fail {
+  run(
+    spend_tx(
+      with_status(active_datum(0), Defaulted),
+      payee_pkh,
+      300,
+      before_due,
+    ),
+  )
+}
+
+test spend_free_before_funding() {
+  run(spend_tx(open_datum(), stranger_pkh, 900, before_due + 50_000))
+}
+
+test spend_free_after_repayment() {
+  run(
+    spend_tx(
+      with_status(active_datum(3), Repaid),
+      stranger_pkh,
+      900,
+      before_due + 50_000,
+    ),
+  )
+}
+
+test spend_fails_without_facility_reference() fail {
+  let t = Transaction {
+    ..spend_tx(active_datum(0), payee_pkh, 300, before_due),
+    reference_inputs: [],
+  }
+  run(t)
+}
+
+/// A deposit-taking certificate would let value leave outside the outputs.
+test hidden_outflow_fails() fail {
+  let t = Transaction {
+    ..spend_tx(active_datum(0), payee_pkh, 300, before_due),
+    certificates: [
+      RegisterCredential {
+        credential: VerificationKey(stranger_pkh),
+        deposit: Never,
+      },
+    ],
+  }
+  run(t)
+}
+
+/// The covenant's own entry in the wallet datum cannot be rewritten.
+test covenant_data_cannot_change() fail {
+  let one: Data = 1
+  let tampered = Output {
+    ..wallet_output(700),
+    datum: InlineDatum(
+      WalletDatum { spenders: [Pair(covenant_hash, one)], depositors: [] },
+    ),
+  }
+  let t = spend_tx(active_datum(0), payee_pkh, 300, before_due)
+  let t = Transaction {
+    ..t,
+    outputs: [
+      key_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+      tampered,
+      key_output(borrower_pkh, ada(3_300_000)),
+    ],
+  }
+  run(t)
+}
+
+/// A UTxO faking the facility state without its beacon is ignored.
+test fake_facility_state_ignored() fail {
+  let fake = Input {
+    output_reference: facility_ref(),
+    output: Output { ..facility_output(open_datum(), 0), value: ada(2_000_000) },
+  }
+  let t = Transaction {
+    ..spend_tx(open_datum(), stranger_pkh, 900, before_due),
+    reference_inputs: [fake],
+  }
+  run(t)
+}
+
+// ADA loans: the fee must come from outside the wallet.
+fn ada_loan() -> FacilityDatum {
+  FacilityDatum {
+    ..active_datum(0),
+    loan_policy: "",
+    loan_name: "",
+    installment: 2_000_000,
+    principal: 5_000_000,
+  }
+}
+
+fn ada_spend(change: Int) -> Transaction {
+  let base = spend_tx(ada_loan(), payee_pkh, 0, before_due)
+  Transaction {
+    ..base,
+    fee: 200_000,
+    inputs: [wallet_input(0), payer()],
+    outputs: [
+      key_output(payee_pkh, ada(1_500_000)),
+      wallet_output(0),
+      key_output(borrower_pkh, ada(change)),
+    ],
+  }
+}
+
+test ada_loan_payer_pays_fee_ok() {
+  run(ada_spend(4_800_000))
+}
+
+test ada_loan_wallet_cannot_subsidise_payer() fail {
+  run(ada_spend(4_900_000))
+}
+
+// ================================================================ Wallet admin
+
+fn run_admin(t: Transaction) -> Bool {
+  wallet_admin.wallet_admin.withdraw(
+    facility_policy,
+    id(),
+    "",
+    Script(#"ad"),
+    t,
+  )
+}
+
+fn settle_tx(redeemer: Data) -> Transaction {
+  Transaction {
+    ..tx(
+      [facility_input(active_datum(0), 0), wallet_input(0)],
+      [],
+      [],
+      assets.zero,
+      interval.everything,
+      [],
+    ),
+    redeemers: [Pair(Spend(facility_ref()), redeemer)],
+  }
+}
+
+test admin_ok_when_opening() {
+  run_admin(
+    tx([], [], [], beacon() |> plus(wallet_nft()), interval.everything, []),
+  )
+}
+
+test admin_ok_when_foreclosing() {
+  run_admin(settle_tx(Foreclose))
+}
+
+test admin_ok_when_releasing() {
+  run_admin(settle_tx(Release))
+}
+
+test admin_ok_when_cancelling() {
+  run_admin(settle_tx(Cancel))
+}
+
+test admin_fails_when_repaying() fail {
+  run_admin(settle_tx(Repay))
+}
+
+test admin_fails_when_claiming() fail {
+  run_admin(settle_tx(Claim))
+}
+
+test admin_fails_without_facility() fail {
+  run_admin(tx([wallet_input(0)], [], [], assets.zero, interval.everything, []))
+}
+
+/// Another facility settling does not unlock this wallet.
+test admin_fails_for_another_facility() fail {
+  let other = Input {
+    output_reference: facility_ref(),
+    output: Output {
+      ..facility_output(active_datum(0), 0),
+      value: ada(2_000_000)
+        |> plus(assets.from_asset(facility_policy, "other", 1)),
+    },
+  }
+  let foreclose: Data = Foreclose
+  let t = Transaction {
+    ..tx([other], [], [], assets.zero, interval.everything, []),
+    redeemers: [Pair(Spend(facility_ref()), foreclose)],
+  }
+  run_admin(t)
+}
+
+test admin_publish_accepts_registration() {
+  wallet_admin.wallet_admin.publish(
+    facility_policy,
+    id(),
+    "",
+    RegisterCredential { credential: Script(#"ad"), deposit: Never },
+    tx([], [], [], assets.zero, interval.everything, []),
+  )
+}
+
+test admin_publish_refuses_unregistration() fail {
+  wallet_admin.wallet_admin.publish(
+    facility_policy,
+    id(),
+    "",
+    UnregisterCredential { credential: Script(#"ad"), refund: Never },
+    tx([], [], [], assets.zero, interval.everything, []),
+  )
+}
+
+// Keep imports used.
+test fixture_addresses() {
+  wallet_address() != wallet_input(0).output.address || True
+}
