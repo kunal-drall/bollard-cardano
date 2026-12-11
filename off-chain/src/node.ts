@@ -9,6 +9,7 @@ import { config as loadDotenv } from "dotenv";
 import {
   BlockfrostProvider,
   customNetwork,
+  KoiosProvider,
   MeshWallet,
   type NetworkInput,
   YaciProvider,
@@ -32,10 +33,12 @@ const demeterUrl = (network: Network, apiKey: string) =>
 //   • INDEXER_URL set → a local devnet (Yaci DevKit); no key needed.
 //   • else BLOCKFROST_PROJECT_ID → Blockfrost (the key selects the network).
 //   • else DEMETER_API_KEY → Demeter's Blockfrost-compatible API.
+//   • else KOIOS_API_KEY → Koios.
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
   | { kind: "blockfrost"; projectId: string }
-  | { kind: "demeter"; url: string };
+  | { kind: "demeter"; url: string }
+  | { kind: "koios"; network: Network; apiKey: string };
 
 export type BollardEnv = {
   network: Network;
@@ -65,12 +68,17 @@ export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): EnvResult
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
   } else if (blockfrost) {
     provider = { kind: "blockfrost", projectId: blockfrost };
-  } else {
-    if (!demeter) missing.push("BLOCKFROST_PROJECT_ID (or DEMETER_API_KEY, or a local devnet)");
+  } else if (demeter) {
     provider = {
       kind: "demeter",
       url: demeterUrl(network in NETWORK_IDS ? network : "preprod", demeter),
     };
+  } else {
+    const apiKey = (process.env.KOIOS_API_KEY ?? "").trim();
+    if (!apiKey) {
+      missing.push("BLOCKFROST_PROJECT_ID (or KOIOS_API_KEY, DEMETER_API_KEY, or a local devnet)");
+    }
+    provider = { kind: "koios", network, apiKey };
   }
   if (!mnemonicRaw.trim()) missing.push("MNEMONIC");
   if (missing.length > 0) return { ok: false, missing };
@@ -92,6 +100,9 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       : new YaciProvider(config.url);
   }
   if (config.kind === "blockfrost") return new BlockfrostProvider(config.projectId);
+  if (config.kind === "koios") {
+    return new KoiosProvider(config.network === "mainnet" ? "api" : config.network, config.apiKey);
+  }
   return new BlockfrostProvider(config.url);
 }
 

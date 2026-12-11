@@ -35,3 +35,5 @@ devnet/yaci-cli.history
 deployments/devnet.json
 off-chain/.wallet-config.*.json
 off-chain/.env.local
+
+off-chain/.demo-wallets.json

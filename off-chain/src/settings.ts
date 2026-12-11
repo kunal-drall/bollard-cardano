@@ -49,16 +49,23 @@ export const SETTINGS_LOVELACE = 3_000_000n;
 /** How long a proposal transaction stays valid. */
 export const PROPOSE_TTL_MS = 180_000;
 
+async function latestBlock(fetcher: IFetcher): Promise<{ time: number; slot: number }> {
+  // Providers expose the tip differently; `fetchLatestBlock` where there is
+  // one (Blockfrost, Koios, Yaci), else Blockfrost's `blocks/latest` route.
+  const block = fetcher.fetchLatestBlock
+    ? await fetcher.fetchLatestBlock()
+    : await fetcher.get("blocks/latest");
+  return { time: Number(block.time), slot: Number(block.slot) };
+}
+
 /** The chain's current time (POSIX ms), from its latest block. */
 export async function chainTime(fetcher: IFetcher): Promise<number> {
-  const block = await fetcher.get("blocks/latest");
-  return Number(block.time) * 1000;
+  return (await latestBlock(fetcher)).time * 1000;
 }
 
 /** The chain's latest slot. */
 export async function chainSlot(fetcher: IFetcher): Promise<number> {
-  const block = await fetcher.get("blocks/latest");
-  return Number(block.slot);
+  return (await latestBlock(fetcher)).slot;
 }
 
 /** What identifies a settings instance: everything its script is applied to. */
