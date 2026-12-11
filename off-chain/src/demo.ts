@@ -108,6 +108,8 @@ async function main() {
   };
   const reload = (who: Party, id: string) => who.bollard.getFacility(id);
   const open = async (s: Step, terms: FacilityTerms): Promise<Facility> => {
+    const aside = await borrower.bollard.setAsideSeed();
+    if (aside) s.txs.seed = await send(borrower, "set aside a seed", aside);
     const prepared = await borrower.bollard.prepare();
     if (prepared.built) s.txs.prepare = await send(borrower, "prepare", prepared.built);
     const opened = await borrower.bollard.open({ seed: prepared.seed, walletConfig: record.walletConfig!, terms });

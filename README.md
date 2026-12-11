@@ -158,10 +158,11 @@ each facility has its own addresses; `just show <id>` prints them.
   `covenant_test.ak`: every redeemer's accept and reject paths, the attacks
   in the [threat model](spec/threat-model.md), and a shared test vector for
   the facility id.
-- **Client:** codec round trips, plus five full lifecycles against the real
+- **Client:** codec round trips, plus six full lifecycles against the real
   scripts in an in-memory emulator that evaluates them: default and
-  foreclosure, repayment and release, cancellation, a paused protocol, and an
-  Open after someone registered the covenant first. They include the
+  foreclosure, repayment and release, cancellation, a paused protocol, an
+  Open after someone registered the covenant first, and a borrower whose
+  wallet holds a single UTxO. They include the
   covenant rejecting payments to the borrower, to a stranger, and below the
   reserve; ADA pushed into the scripts' reward accounts; and foreclosing a
   wallet stuffed with about 1,500 tokens within the network's limits.

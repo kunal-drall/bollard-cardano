@@ -310,6 +310,8 @@ async function open(args: string[]) {
     graceMs: BigInt(graceSec) * 1000n,
     payees: payees.map(credentialOf),
   };
+  const aside = await bollard.setAsideSeed();
+  if (aside) await send(aside, provider, "5 ADA set aside as the facility's seed");
   const prepared = await bollard.prepare();
   if (prepared.built) await send(prepared.built, provider, "wallet admin registered");
   const opened = await bollard.open({ seed: prepared.seed, walletConfig: config.ref.policyId, terms });

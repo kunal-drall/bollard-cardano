@@ -5,6 +5,7 @@
 import {
   type Asset,
   type BuiltTx,
+  type Utxo,
   certificate,
   guard,
   mConStr0,
@@ -597,6 +598,33 @@ export class Bollard {
   }
 
   /**
+   * The UTxOs that can be a facility's seed: plain ADA of at least 3 ADA,
+   * leaving enough elsewhere in the wallet to pay for Prepare (its 2 ADA
+   * deposit and fee).
+   */
+  private seedCandidates(utxos: readonly Utxo[]): OutRef[] {
+    const lovelace = (u: (typeof utxos)[number]) => BigInt(u.value.lovelace ?? 0n);
+    const total = utxos.reduce((n, u) => n + lovelace(u), 0n);
+    return utxos
+      .filter((u) => Object.keys(u.value).length === 1 && lovelace(u) >= 3_000_000n && total - lovelace(u) >= 5_000_000n)
+      .map((u) => ({ txHash: u.txHash, outputIndex: u.outputIndex }));
+  }
+
+  /**
+   * Step 0, only when needed: the seed must exist before Prepare and stay
+   * unspent until Open, so a wallet with no UTxO to spare for it (a fresh
+   * wallet often has a single one) first sends 5 ADA to itself. Returns
+   * nothing when the wallet already has a seed to spare.
+   */
+  async setAsideSeed(): Promise<BuiltTx | undefined> {
+    const { utxos, changeAddress } = await this.builder.readPayer(this.signer());
+    if (this.seedCandidates(utxos).length > 0) return undefined;
+    return this.build([
+      output({ label: "seed", address: changeAddress, value: [{ unit: "lovelace", quantity: "5000000" }] }),
+    ]);
+  }
+
+  /**
    * Step 1 for a borrower: pick the seed and register the facility's wallet
    * admin (a withdraw-0 script must be registered before it can run). The
    * seed is kept out of this transaction so `open` can spend it. `built` is
@@ -604,13 +632,11 @@ export class Bollard {
    */
   async prepare(seed?: OutRef): Promise<{ built?: BuiltTx; seed: OutRef; id: string }> {
     const { utxos } = await this.builder.readPayer(this.signer());
-    // Any plain-ADA UTxO of at least 3 ADA, picked at random so the facility
-    // id (and the scripts derived from it) can't be predicted before Prepare.
-    const eligible = utxos
-      .filter((u) => Object.keys(u.value).length === 1 && BigInt(u.value.lovelace ?? 0n) >= 3_000_000n)
-      .map((u) => ({ txHash: u.txHash, outputIndex: u.outputIndex }));
+    // Picked at random so the facility id (and the scripts derived from it)
+    // can't be predicted before Prepare.
+    const eligible = this.seedCandidates(utxos);
     const pick = seed ?? eligible[Math.floor(Math.random() * eligible.length)];
-    if (!pick) throw new Error("Need a plain-ADA UTxO of at least 3 ADA to use as the seed");
+    if (!pick) throw new Error("No UTxO to spare as the facility's seed: set one aside first (setAsideSeed)");
     const id = facilityId(pick);
     const admin = walletAdminScript(this.code, this.facilityHash, id);
     // Already registered (by an earlier attempt, or anyone: it can't be

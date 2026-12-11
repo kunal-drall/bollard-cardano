@@ -10,7 +10,7 @@ import {
 import type { BrowserWallet } from "bollard-off-chain/browser";
 import { useState } from "react";
 import type { Me, Run } from "./App";
-import { deployment, NETWORK, parseAmount, rememberWalletConfig, walletConfigFor } from "./chain";
+import { deployment, explainError, NETWORK, parseAmount, rememberWalletConfig, walletConfigFor } from "./chain";
 
 const UNITS = { minutes: 60_000n, hours: 3_600_000n, days: 86_400_000n } as const;
 type Unit = keyof typeof UNITS;
@@ -90,6 +90,17 @@ export function OpenFacility(props: {
       setError((e as Error).message);
       return;
     }
+    // The seed must stay unspent from Prepare until Open: a wallet with no
+    // UTxO to spare for it sends 5 ADA to itself first.
+    let aside: Awaited<ReturnType<Bollard["setAsideSeed"]>>;
+    try {
+      aside = await client.setAsideSeed();
+    } catch (e) {
+      setError(explainError(e));
+      return;
+    }
+    const asideTx = aside;
+    if (asideTx && !(await run("Set aside 5 ADA as the facility's seed", async () => asideTx))) return;
     // Two transactions: register the facility's wallet admin, then open.
     // When the admin is already registered, the first step opens directly.
     let seed: Parameters<Bollard["open"]>[0]["seed"] | null = null;
@@ -193,7 +204,8 @@ export function OpenFacility(props: {
           <button className="primary" type="submit">Open the facility</button>
           <p className="quiet">
             Opening takes two transactions: the first registers the facility&apos;s wallet admin
-            script, the second creates the wallet and the facility.
+            script, the second creates the wallet and the facility. If your wallet holds a single
+            UTxO, a third one first sets 5 ADA aside for the facility&apos;s seed.
           </p>
         </form>
       )}

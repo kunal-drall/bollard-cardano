@@ -108,7 +108,7 @@ ADA, the beacon and the loan asset.
 
 | Tx | Facility redeemer | Who | Rules |
 | --- | --- | --- | --- |
-| **Prepare** | n/a | borrower | Registers the `wallet_admin(facility_policy, facility_id)` stake credential. This needs a transaction of its own, because the admin must be registered before the wallet mint can invoke it. The client picks the seed at random among the borrower's plain-ADA UTxOs of at least 3 ADA, and skips this step when the admin is already registered. |
+| **Prepare** | n/a | borrower | Registers the `wallet_admin(facility_policy, facility_id)` stake credential. This needs a transaction of its own, because the admin must be registered before the wallet mint can invoke it. The client picks the seed at random among the borrower's plain-ADA UTxOs of at least 3 ADA (leaving enough to pay for Prepare), and skips this step when the admin is already registered. The seed must exist before Prepare and stay unspent until Open, so a wallet with nothing to spare (often a single UTxO) first sends 5 ADA to itself. |
 | **Open** | mint `Create{seed}` | borrower | Spends `seed` and mints the beacon. Creates the facility (`Open`, `d.seed = seed`, `paid 0`, `funded_at 0`, `wallet_closed False`) and, in the same transaction, the smart wallet (NFT `facility_id`, `spenders = [covenant ↦ 0]`, `depositors = []`), and registers `covenant`. The borrower authorizes it (signature, or withdrawal for a script credential). Not paused; terms valid (`principal`, `installment`, `n`, `interval > 0`, `n*installment ≥ principal`, `grace ≥ min_grace_ms`); `payees` non-empty; the wallet NFT `(wallet, facility_id)` is minted in this transaction. |
 | **Fund** | `Fund{lender}` | lender | `Open → Active`. Not paused. `fee = principal * min(fee_bps, 200) / 10000`. The wallet is spent with `Deposit` and its loan-asset balance rises by at least `principal - fee`. When `fee > 0`, an output at `treasury`, tagged with inline datum `facility_id`, carries at least `fee`. `funded_at` is the finite validity **upper** bound. If `lender` was fixed at Open, the redeemer must match it. |
 | **Spend** | n/a (wallet `Spend`) | borrower | `covenant` rules (§6). The facility is a reference input. |
@@ -154,6 +154,10 @@ a step that registers one:
   and registers it again in one transaction. The covenant accepts an
   unregistration that the same transaction undoes, and the borrower collects
   the other party's deposit.
+
+The client reads registration state from Blockfrost or Koios. Yaci Store
+doesn't report it, so on a devnet `open` takes it as an option
+(`covenantRegistered`).
 
 ### Large wallets
 

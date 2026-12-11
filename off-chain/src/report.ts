@@ -13,6 +13,7 @@ type DemoRecord = { network: string; walletConfig?: string; steps: Record<string
 const TX_LABELS: Record<string, string> = {
   transfer: "transfer",
   launch: "launch",
+  seed: "set aside seed",
   prepare: "prepare",
   open: "open",
   fund: "fund",

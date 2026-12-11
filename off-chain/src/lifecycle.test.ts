@@ -282,6 +282,31 @@ const reload = (f: Facility, who: Party = lender) => who.bollard.getFacility(f.i
     emu.registered.clear();
   }, 300_000);
 
+  it("sets a seed aside first for a wallet with a single UTxO", async () => {
+    // A fresh wallet often holds one UTxO; the seed must stay unspent from
+    // Prepare until Open, so the wallet first sends 5 ADA to itself.
+    const fresh = await party([[ada(100), usd(10)]]);
+    const client = new Bollard({
+      provider: emu,
+      network: emu.network,
+      wallet: fresh.wallet,
+      protocol: borrower.bollard.protocol,
+      facilityRef: borrower.bollard.facilityRef,
+    });
+    const cfg = await launchWalletConfig({ provider: emu, wallet: fresh.wallet, network: emu.network });
+    await emu.send(cfg.built);
+    await expect(client.prepare()).rejects.toThrow(/set one aside/);
+    const aside = await client.setAsideSeed();
+    expect(aside).toBeDefined();
+    await emu.send(aside!);
+    expect(await client.setAsideSeed()).toBeUndefined();
+    const prepared = await client.prepare();
+    await emu.send(prepared.built!);
+    const opened = await client.open({ seed: prepared.seed, walletConfig: cfg.ref.policyId, terms: terms() });
+    await emu.send(opened.built);
+    expect((await client.getFacility(opened.id)).datum.status).toBe("open");
+  }, 300_000);
+
   it("lets only the borrower cancel an unfunded facility", async () => {
     const f = await openFacility();
     // A stranger can build the transaction but cannot sign for the borrower.
