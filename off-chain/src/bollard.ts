@@ -122,7 +122,8 @@ export type Check = { name: string; ok: boolean; detail: string };
 export type BollardInput = {
   provider: ChainProvider;
   network: NetworkInput;
-  wallet: TxWallet;
+  /** Signs and pays; leave out for a read-only client. */
+  wallet?: TxWallet;
   /** The protocol settings instance the facility script is bound to. */
   protocol: SettingsRef;
   /**
@@ -169,7 +170,7 @@ export class Bollard {
   readonly facilityHash: string;
   readonly facilityAddress: string;
   readonly facilityRef?: OutRef;
-  private readonly wallet: TxWallet;
+  private readonly wallet?: TxWallet;
   private readonly builder: TxBuilder;
 
   constructor(input: BollardInput) {
@@ -194,8 +195,13 @@ export class Bollard {
 
   // ------------------------------------------------------------- reading
 
+  private signer(): TxWallet {
+    if (!this.wallet) throw new Error("Connect a wallet first");
+    return this.wallet;
+  }
+
   async me(): Promise<{ address: string; keyHash: string; credential: Credential }> {
-    const { changeAddress } = await this.builder.readPayer(this.wallet);
+    const { changeAddress } = await this.builder.readPayer(this.signer());
     const keyHash = paymentKeyHash(changeAddress);
     return { address: changeAddress, keyHash, credential: { kind: "key", hash: keyHash } };
   }
@@ -346,7 +352,7 @@ export class Bollard {
   }
 
   private build(parts: PartEntry[], canSelect?: (u: { txHash: string; outputIndex: number }) => boolean) {
-    return this.builder.build(parts, { payer: this.wallet, canSelect });
+    return this.builder.build(parts, { payer: this.signer(), canSelect });
   }
 
   private async findUtxo(ref: OutRef): Promise<UTxO> {
@@ -473,7 +479,7 @@ export class Bollard {
    * seed is kept out of this transaction so `open` can spend it.
    */
   async prepare(seed?: OutRef): Promise<{ built: BuiltTx; seed: OutRef; id: string }> {
-    const { utxos } = await this.builder.readPayer(this.wallet);
+    const { utxos } = await this.builder.readPayer(this.signer());
     const pick =
       seed ??
       utxos

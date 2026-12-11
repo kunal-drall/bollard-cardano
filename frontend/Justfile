@@ -1,0 +1,16 @@
+# Frontend (Vite + React): the Bollard app, against the network in
+# VITE_NETWORK (preprod by default). It uses the Bollard client from
+# ../off-chain, so build that first (the root `just frontend` does).
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Serve the app at http://localhost:5173
+dev: _install
+    npx vite --open
+
+build: _install
+    npm run --silent build
+
+clean:
+    @rm -rf node_modules dist
