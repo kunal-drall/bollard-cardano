@@ -34,6 +34,27 @@ if (requireDevnet && indexerUrl !== "" && !hasBundledBlueprint()) {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Every step logs its start and end with the elapsed time and has its own
+// timeout, so a stall on the devnet says where it happened.
+const started = Date.now();
+const log = (msg: string) => console.log(`[devnet +${Math.round((Date.now() - started) / 1000)}s] ${msg}`);
+async function step<T>(name: string, run: () => Promise<T>, timeoutMs = 240_000): Promise<T> {
+  log(`${name} ...`);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      run(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${name}: no result after ${timeoutMs / 1000} s`)), timeoutMs);
+      }),
+    ]);
+    log(`${name}: done`);
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60): Promise<T> {
   let last!: T;
   for (let i = 0; i < tries; i++) {
@@ -66,22 +87,28 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
       await poll(() => provider.fetchAddressUTxOs(address), (u) => u.length >= 3);
       return { wallet, address, keyHash: deserializeAddress(address).pubKeyHash };
     };
-    const [operator, borrower, lender, payee] = [
+    const [operator, borrower, lender, payee] = await step("fund four wallets from the faucet", async () => [
       await newParty(),
       await newParty(),
       await newParty(),
       await newParty(),
-    ];
-    const network = await resolveNetwork(
-      { network: "preview", provider: { kind: "yaci", url: indexerUrl, adminUrl } },
-      provider,
+    ]);
+    const network = await step("read the devnet's slot timing", () =>
+      resolveNetwork({ network: "preview", provider: { kind: "yaci", url: indexerUrl, adminUrl } }, provider),
     );
-    const send = async (built: BuiltTx) => {
-      await built.sign();
-      await built.submit();
-      await waitForTx(provider, built.txHash);
-      return built.txHash;
-    };
+    if (typeof network === "object") {
+      log(`slot length ${network.slotLengthMs} ms, system start ${new Date(network.systemStart).toISOString()}`);
+    }
+    log(`chain time ${new Date(await chainTime(provider)).toISOString()}, local time ${new Date().toISOString()}`);
+    const send = (label: string, build: () => Promise<BuiltTx>) =>
+      step(label, async () => {
+        const built = await build();
+        await built.sign();
+        await built.submit();
+        log(`${label}: submitted ${built.txHash}`);
+        await waitForTx(provider, built.txHash);
+        return built.txHash;
+      });
 
     // Operator: protocol settings (0.5% fee, 1 s minimum grace) and the
     // facility script published as a reference script.
@@ -91,11 +118,11 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
       network,
       params: { paused: false, feeBps: 50, treasury: operator.address, minGraceMs: 1_000 },
     });
-    await send(launch.built);
+    await send("launch the protocol settings", async () => launch.built);
     const protocol = protocolRefFor(launch.deployment, 0);
     const publisher = new Bollard({ provider, network, wallet: operator.wallet, protocol });
     const published = await publisher.publishFacilityScript();
-    await send(published.built);
+    await send("publish the facility script", async () => published.built);
     const client = (wallet: MeshWallet) =>
       new Bollard({ provider, network, wallet, protocol, facilityRef: published.ref });
     const b = client(borrower.wallet);
@@ -104,13 +131,13 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
 
     // The lender holds a test stablecoin.
     const minted = await l.mintTestToken(Buffer.from("tUSD").toString("hex"), 1_000_000n);
-    await send(minted.built);
+    await send("mint tUSD", async () => minted.built);
 
     // Borrower: wallet config, then prepare + open.
     const cfg = await launchWalletConfig({ provider, wallet: borrower.wallet, network });
-    await send(cfg.built);
+    await send("launch the borrower's wallet config", async () => cfg.built);
     const prepared = await b.prepare();
-    await send(prepared.built);
+    await send("prepare the facility", async () => prepared.built);
     const opened = await b.open({
       seed: prepared.seed,
       walletConfig: cfg.ref.policyId,
@@ -125,34 +152,36 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
         payees: [{ kind: "key", hash: payee.keyHash }],
       },
     });
-    await send(opened.built);
+    await send("open the facility", async () => opened.built);
     let f = await b.getFacility(opened.id);
 
     // Lender: verify, then fund (a short validity window starts the clock soon).
     expect((await l.verify(f)).filter((c) => !c.ok)).toEqual([]);
-    await send(await l.fund(f, (await chainTime(provider)) + 40_000));
+    await send("fund", async () => l.fund(f, (await chainTime(provider)) + 40_000));
     f = await l.getFacility(f.id);
     expect(f.datum.status).toBe("active");
     expect(await l.walletBalance(f)).toBe(995n);
 
     // Borrower pays a supplier, cannot pay itself, and repays from the wallet.
-    await send(await b.spend(f, [{ address: payee.address, amount: 200n }]));
+    await send("pay the supplier", () => b.spend(f, [{ address: payee.address, amount: 200n }]));
     await expect(b.spend(f, [{ address: borrower.address, amount: 10n }])).rejects.toThrow();
-    await send(await b.repay(f, "wallet"));
+    await send("repay from the wallet", () => b.repay(f, "wallet"));
     f = await l.getFacility(f.id);
     expect(f.datum.paid).toBe(1n);
 
     // The second instalment is missed: anyone marks the default and forecloses.
-    await waitUntil(provider, Number(dueAt(f.datum, 2n) + f.datum.graceMs) + 2_000);
-    await send(await anyone.markDefault(f));
+    const deadline = Number(dueAt(f.datum, 2n) + f.datum.graceMs) + 2_000;
+    log(`instalment 2 plus grace ends ${new Date(deadline).toISOString()}`);
+    await step("wait for instalment 2 and its grace to pass", () => waitUntil(provider, deadline, 300_000), 320_000);
+    await send("mark the default", () => anyone.markDefault(f));
     f = await l.getFacility(f.id);
     expect(f.datum.status).toBe("defaulted");
-    await send(await anyone.foreclose(f));
+    await send("foreclose", () => anyone.foreclose(f));
     f = await l.getFacility(f.id);
     expect(f.datum.walletClosed).toBe(true);
 
     // The lender takes what was recovered and ends the facility.
-    await send(await l.finish(f));
+    await send("finish", () => l.finish(f));
     await expect(l.getFacility(f.id)).rejects.toThrow(/not found/);
-  }, 900_000);
+  }, 1_500_000);
 });
