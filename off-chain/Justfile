@@ -91,10 +91,22 @@ mark-default id: _install
 foreclose id: _install
     npx tsx src/cli.ts foreclose {{id}}
 
+# Deploy to the configured public network in one resumable run: protocol,
+# facility reference script and tUSD, then the demo facilities, then the
+# README's deployment section. Safe to re-run after a failure.
+deploy: _install
+    npx tsx src/cli.ts deploy
+    npx tsx src/demo.ts
+    npx tsx src/report.ts
+
 # Seed the deployed network with demo facilities in every state (resumable;
 # records each transaction in ../deployments/<network>-demo.json).
 demo: _install
     npx tsx src/demo.ts
+
+# Rewrite the README's deployment section from deployments/ (no keys needed).
+report network="preprod": _install
+    npx tsx src/report.ts {{network}}
 
 clean:
     @rm -rf node_modules dist

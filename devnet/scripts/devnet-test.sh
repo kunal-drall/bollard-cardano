@@ -194,3 +194,20 @@ for component in off-chain protocol; do
       just -f "../$component/Justfile" test
   fi
 done
+
+# Optionally rehearse the whole public-network deployment (`just deploy`:
+# protocol, facility script, tUSD, every demo facility) on this devnet, so it
+# has run end to end on a real node before it runs on preprod. CI sets this.
+# The operator is a fresh throwaway wallet; the devnet faucet funds everyone.
+if [ -n "${BOLLARD_REHEARSE_DEPLOY:-}" ] && [ -f ../off-chain/Justfile ]; then
+  echo "Rehearsing just deploy against the devnet ..."
+  rm -f ../deployments/devnet.json ../deployments/devnet-demo.json
+  MNEMONIC="$(cd ../off-chain && node --input-type=module -e "
+import { MeshWallet } from '@meshsdk/core';
+const words = MeshWallet.brew();
+console.log(Array.isArray(words) ? words.join(' ') : words);
+")"
+  export MNEMONIC
+  INDEXER_URL="$API_URL" YACI_ADMIN_URL="http://localhost:10000" \
+    just -f ../off-chain/Justfile deploy
+fi

@@ -1,6 +1,7 @@
 # Builds everything and runs every test, including the end-to-end test on a
 # throwaway Yaci devnet (required here: CARDANO_INIT_REQUIRE_DEVNET turns the
-# devnet's graceful skip into a failure).
+# devnet's graceful skip into a failure). On the same devnet it then rehearses
+# the full public-network deployment, demo facilities included.
 name: CI
 
 on:
@@ -15,7 +16,7 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -38,6 +39,7 @@ jobs:
       - name: just test
         env:
           CARDANO_INIT_REQUIRE_DEVNET: "1"
+          BOLLARD_REHEARSE_DEPLOY: "1"
         run: just test
 
       - name: Keep the devnet log

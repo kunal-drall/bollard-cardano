@@ -152,12 +152,19 @@ export type Deployment = {
   /** Derived, for reference (README, frontend). */
   scripts?: { protocolPolicy: string; facilityHash: string; facilityAddress: string };
   testToken?: { policyId: string; name: string; ticker: string };
+  /** Deployment transactions: protocolLaunch, facilityScript, testTokenMint. */
+  txs?: Record<string, string>;
 };
 
 /** Where a network's deployment lives: deployments/<network>.json. */
 export function deploymentPath(env: Pick<BollardEnv, "network" | "provider">): string {
   const name = env.provider.kind === "yaci" ? "devnet" : env.network;
   return resolve(REPO_ROOT, "deployments", `${name}.json`);
+}
+
+/** The demo seeder's record next to a deployment: <network>-demo.json. */
+export function demoRecordPath(env: Pick<BollardEnv, "network" | "provider">): string {
+  return deploymentPath(env).replace(/\.json$/, "-demo.json");
 }
 
 export function loadDeployment(path: string): Deployment | null {

@@ -103,6 +103,21 @@ just finish <id>                                 # as the lender, once settled
 Amounts are in the loan asset's smallest unit (the preprod test stablecoin
 `tUSD` has 6 decimals). `just help` lists every command.
 
+### Deploying your own instance
+
+With a provider key and the mnemonic of a throwaway preprod wallet in
+`off-chain/.env.local`, and about 800 test ADA in that wallet from the
+[faucet](https://docs.cardano.org/cardano-testnets/tools/faucet):
+
+```bash
+just deploy
+```
+
+It launches the protocol settings (0.5% fee, treasury = your address),
+publishes the facility script, mints tUSD, seeds one demo facility in each
+state, and rewrites the deployment section below. It records each step, so
+re-running it after a failure continues where it stopped.
+
 ## Deployment (preprod)
 
 `deployments/preprod.json` records the deployed instance; the client, CLI and

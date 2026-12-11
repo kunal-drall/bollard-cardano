@@ -15,6 +15,7 @@ import { Bollard, type Facility, type FacilityTerms } from "./bollard.js";
 import { dueAt } from "./codec.js";
 import {
   createProvider,
+  demoRecordPath,
   deploymentPath,
   loadDeployment,
   loadEnv,
@@ -76,7 +77,7 @@ async function main() {
   const lender = await party("lender", mnemonics.lender);
   const supplier = await party("supplier", mnemonics.supplier);
 
-  const recordPath = resolve(REPO_ROOT, "deployments", `${deployment.network}-demo.json`);
+  const recordPath = demoRecordPath(env);
   const record: DemoRecord = existsSync(recordPath)
     ? JSON.parse(readFileSync(recordPath, "utf8"))
     : {

@@ -33,6 +33,7 @@ devnet/yaci-cli.history
 
 # Local deployments and per-borrower state (public networks' deployments are committed)
 deployments/devnet.json
+deployments/devnet-demo.json
 off-chain/.wallet-config.*.json
 off-chain/.env.local
 

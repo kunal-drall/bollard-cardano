@@ -11,6 +11,7 @@ import {
   createBollardFromEnv,
   createWalletFromEnv,
   type Deployment,
+  demoRecordPath,
   deploymentPath,
   loadDeployment,
   loadEnv,
@@ -161,7 +162,7 @@ async function protocolInit(args: string[]) {
     applyDelay,
     params: { paused: false, feeBps, treasury, minGraceMs },
   });
-  await send(built, provider, "protocol settings launched");
+  const launchTx = await send(built, provider, "protocol settings launched");
   const ref = protocolRefFor(deployment, env.networkId);
   const facility = facilityScript(getBundledCode(), ref);
   const record: Deployment = {
@@ -172,14 +173,62 @@ async function protocolInit(args: string[]) {
       facilityHash: scriptHash(facility),
       facilityAddress: scriptAddress(facility, env.networkId),
     },
+    txs: { protocolLaunch: launchTx },
   };
   saveDeployment(record, path);
-  const { bollard } = await createBollardFromEnv(env, record);
+  await publishFacility(env, record);
+}
+
+/** Publish the facility script as a reference script and record it. */
+async function publishFacility(env: BollardEnv, record: Deployment) {
+  const { bollard, provider } = await createBollardFromEnv(env, record);
   const published = await bollard.publishFacilityScript();
-  await send(published.built, provider, "facility script published as a reference script");
+  const tx = await send(published.built, provider, "facility script published as a reference script");
   record.facilityRef = published.ref;
-  saveDeployment(record, path);
-  console.log(`Saved ${path}`);
+  record.txs = { ...record.txs, facilityScript: tx };
+  saveDeployment(record, deploymentPath(env));
+  console.log(`Saved ${deploymentPath(env)}`);
+}
+
+const ADA = 1_000_000n;
+
+/**
+ * The on-chain part of `just deploy`, resumable: checks the operator holds
+ * enough test ADA, then launches the protocol, publishes the facility script
+ * and mints tUSD, skipping whatever an earlier run finished.
+ */
+async function deploy() {
+  const env = requireEnv();
+  const path = deploymentPath(env);
+  const existing = loadDeployment(path);
+  const demo = existsSync(demoRecordPath(env))
+    ? (JSON.parse(readFileSync(demoRecordPath(env), "utf8")) as { steps?: Record<string, unknown> })
+    : null;
+  const needed =
+    (existing?.facilityRef && existing.testToken ? 0n : 60n * ADA) +
+    (demo?.steps?.["fund demo wallets"] ? 0n : 700n * ADA);
+  if (env.provider.kind !== "yaci" && needed > 0n) {
+    const { wallet, provider } = await createWalletFromEnv(env);
+    const address = await wallet.getChangeAddress();
+    const utxos = await provider.fetchAddressUTxOs(address);
+    const held = utxos.reduce(
+      (n, u) => n + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"),
+      0n,
+    );
+    if (held < needed) {
+      fail(
+        `The operator wallet holds ${held / ADA} test ADA and the deployment needs about ${needed / ADA}.\n` +
+          `Send test ADA to ${address}\n` +
+          "from the faucet: https://docs.cardano.org/cardano-testnets/tools/faucet",
+      );
+    }
+    console.log(`Operator ${address} holds ${held / ADA} test ADA`);
+  }
+  if (!existing) await protocolInit([]);
+  else if (!existing.facilityRef) await publishFacility(env, existing);
+  else console.log(`✓ protocol and facility script already deployed (${path})`);
+  if (!loadDeployment(path)?.testToken) await testTokenMint([]);
+  else console.log("✓ tUSD already minted");
 }
 
 async function protocolSet(args: string[]) {
@@ -213,9 +262,10 @@ async function testTokenMint(args: string[]) {
   await topupOnDevnet(provider, me.address, "1000");
   const amount = BigInt(args[0] ?? "1000000000000");
   const { built, policyId } = await bollard.mintTestToken(TEST_TOKEN_NAME, amount);
-  await send(built, provider, `minted ${amount} tUSD`);
+  const tx = await send(built, provider, `minted ${amount} tUSD`);
   if (!deployment.testToken) {
     deployment.testToken = { policyId, name: TEST_TOKEN_NAME, ticker: "tUSD" };
+    deployment.txs = { ...deployment.txs, testTokenMint: tx };
     saveDeployment(deployment, deploymentPath(env));
     console.log(`Recorded the test token in ${deploymentPath(env)}`);
   }
@@ -322,6 +372,7 @@ async function simple(
 const COMMANDS: Record<string, [string, (args: string[]) => Promise<void>]> = {
   status: ["Blueprint, configuration, protocol settings", () => status()],
   "protocol-init": ["[feeBps] [minGraceMs] [applyDelayMs]  launch protocol settings (operator)", protocolInit],
+  deploy: ["check the operator's balance, then deploy what is missing (protocol, facility script, tUSD)", () => deploy()],
   "protocol-set": ["key=value...  propose and apply new protocol params (operator)", protocolSet],
   "test-token-mint": ["[amount]  mint test stablecoin (tUSD) to yourself", testTokenMint],
   "wallet-config-init": ["launch your smart-wallet config (borrower, once)", () => walletConfigInit()],

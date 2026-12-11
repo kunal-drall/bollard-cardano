@@ -49,6 +49,14 @@ frontend: build-on-chain build-off-chain
     @echo '{{BOLD + CYAN}}▶ frontend · serving · Vite{{NORMAL}}'
     @just -f frontend/Justfile dev
 
+# --- Deployment ---
+# Deploy to the public network in off-chain/.env.local (preprod): protocol,
+# facility script, tUSD, the demo facilities, then the README's deployment
+# section. Resumable; needs a provider key and a funded operator wallet.
+deploy: build-on-chain build-off-chain
+    @echo '{{BOLD + CYAN}}▶ off-chain · deploying · MeshJS{{NORMAL}}'
+    @just -f off-chain/Justfile deploy
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain build-frontend
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
