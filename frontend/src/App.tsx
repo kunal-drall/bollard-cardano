@@ -14,8 +14,11 @@ import {
   storeProviderKey,
 } from "./chain";
 import { FacilityList } from "./FacilityList";
+import { Home } from "./Home";
 import { FacilityView } from "./FacilityView";
 import { OpenFacility } from "./OpenFacility";
+
+const DOCS_URL = "https://github.com/kunal-drall/bollard-cardano#readme";
 
 export type Me = { address: string; keyHash: string };
 export type Built = Awaited<ReturnType<Bollard["fund"]>>;
@@ -40,6 +43,7 @@ export function App() {
   const [params, setParams] = useState<ProtocolParams | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | "new" | null>(null);
+  const [view, setView] = useState<"home" | "facilities">("home");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [now, setNow] = useState(Date.now());
 
@@ -95,26 +99,43 @@ export function App() {
   };
 
   const current = facilities?.find((f) => f.id === selected) ?? null;
+  const select = (id: string | "new") => {
+    setSelected(id);
+    setView("facilities");
+    window.scrollTo({ top: 0 });
+  };
 
   return (
     <div className="app">
-      <header className="bar">
-        <a className="wordmark" href="/" aria-label="Bollard home">
+      <header className="nav">
+        <a className="wordmark" href="/" aria-label="Bollard home" onClick={(e) => { e.preventDefault(); setView("home"); }}>
           <BollardMark />
           Bollard
         </a>
-        <span className="network">{NETWORK === "preprod" ? "Preprod testnet" : "Preview testnet"}</span>
-        <div className="bar-end">
-          {key && !envProviderKey() && (
-            <button className="link" onClick={() => { storeProviderKey(null); setKey(null); }}>
-              Change provider key
-            </button>
-          )}
+        <nav className="nav-pills" aria-label="Sections">
+          <button aria-current={view === "home"} onClick={() => setView("home")}>Overview</button>
+          <button aria-current={view === "facilities" && selected !== "new"} onClick={() => { setSelected(null); setView("facilities"); }}>
+            Facilities
+          </button>
+          <button aria-current={view === "facilities" && selected === "new"} onClick={() => select("new")}>Open a facility</button>
+          <a href={DOCS_URL} target="_blank" rel="noreferrer">Docs ↗</a>
+        </nav>
+        <div className="nav-end">
+          <span className="network-chip"><i aria-hidden="true" />{NETWORK === "preprod" ? "Preprod" : "Preview"}</span>
           <Connect wallet={wallet} me={me} onConnect={setWallet} onError={(text) => setStatus({ kind: "error", text })} />
         </div>
       </header>
 
-      {!deployment ? (
+      {view === "home" ? (
+        <Home
+          facilities={facilities}
+          params={params}
+          ready={!!(deployment && key)}
+          onOpen={() => select("new")}
+          onBrowse={() => { setSelected(null); setView("facilities"); }}
+          onSelect={select}
+        />
+      ) : !deployment ? (
         <Notice title="No deployment for this network">
           The app reads <code>deployments/{NETWORK}.json</code>, which is written by{" "}
           <code>just -f off-chain/Justfile protocol-init</code>.
@@ -129,14 +150,19 @@ export function App() {
         <KeyForm onSave={(k) => { storeProviderKey(k); setKey(k); }} />
       ) : (
         <main className="workspace">
-          <aside className="rail">
+          <aside className="rail panel">
             <FacilityList
               facilities={facilities}
               me={me}
               selected={selected}
-              onSelect={setSelected}
+              onSelect={select}
               error={loadError}
             />
+            {!envProviderKey() && (
+              <button className="link rail-key" onClick={() => { storeProviderKey(null); setKey(null); }}>
+                Change provider key
+              </button>
+            )}
           </aside>
           <section className="stage">
             {selected === "new" ? (
@@ -151,7 +177,15 @@ export function App() {
             ) : current ? (
               <FacilityView f={current} client={client!} me={me} params={params} now={now} run={run} />
             ) : (
-              <Intro facilities={facilities?.length ?? 0} params={params} onOpen={() => setSelected("new")} />
+              <div className="panel empty">
+                <h1>Pick a facility</h1>
+                <p>
+                  {facilities?.length
+                    ? `${facilities.length} facilities on ${NETWORK}. Choose one to see its schedule, its wallet and what you can do.`
+                    : "No facilities yet. Open the first one."}
+                </p>
+                <button className="primary" onClick={() => select("new")}>Open a facility</button>
+              </div>
             )}
           </section>
         </main>
@@ -213,7 +247,7 @@ function Connect(props: {
   }
   return (
     <div className="connect">
-      <button className="primary" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button className="primary glow" onClick={() => setOpen(!open)} aria-expanded={open}>
         Connect wallet
       </button>
       {open && (
@@ -254,7 +288,7 @@ function KeyForm({ onSave }: { onSave: (k: ProviderKey) => void }) {
   const [value, setValue] = useState("");
   return (
     <form
-      className="keyform"
+      className="keyform panel"
       onSubmit={(e) => {
         e.preventDefault();
         if (value.trim()) onSave({ kind, key: value.trim() });
@@ -281,37 +315,16 @@ function KeyForm({ onSave }: { onSave: (k: ProviderKey) => void }) {
         <span>{kind === "blockfrost" ? "Project id" : "Token"}</span>
         <input value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" spellCheck={false} placeholder={kind === "blockfrost" ? `${NETWORK}…` : ""} />
       </label>
-      <button className="primary" type="submit" disabled={!value.trim()}>Save and load facilities</button>
+      <button className="primary glow" type="submit" disabled={!value.trim()}>Save and load facilities</button>
     </form>
   );
 }
 
 function Notice({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="notice">
+    <div className="notice panel">
       <h1>{title}</h1>
       <p>{children}</p>
-    </div>
-  );
-}
-
-function Intro(props: { facilities: number; params: ProtocolParams | null; onOpen: () => void }) {
-  return (
-    <div className="intro">
-      <h1>Loans that can only be spent on what they were for.</h1>
-      <p>
-        A Bollard facility pays the loan into a smart wallet the borrower runs, not into the borrower&apos;s
-        own account. While the loan is outstanding the wallet can pay only the suppliers named in the
-        facility, it must keep the next instalment in reserve, and it freezes the moment an instalment
-        is late. Miss the grace period and anyone can close the wallet and return the lender&apos;s money.
-      </p>
-      <p>
-        {props.facilities === 0
-          ? "There are no facilities yet."
-          : `Pick one of the ${props.facilities} facilities on the left to see its schedule and checks.`}
-        {props.params && ` The protocol takes ${props.params.feeBps / 100}% of the principal when a facility is funded.`}
-      </p>
-      <button className="primary" onClick={props.onOpen}>Open a facility</button>
     </div>
   );
 }

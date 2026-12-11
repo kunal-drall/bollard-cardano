@@ -5,9 +5,10 @@
 _install:
     @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
 
-# Serve the app at http://localhost:5173
+# Serve the app at http://localhost:5173. --force re-bundles dependencies so
+# the app always runs against the freshly built ../off-chain client.
 dev: _install
-    npx vite --open
+    npx vite --force --open
 
 build: _install
     npm run --silent build
