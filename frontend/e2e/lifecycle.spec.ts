@@ -95,7 +95,12 @@ async function appFor(browser: Browser, w: TestWallet): Promise<Page> {
   await installWallet(context, w);
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log(`[page error] ${e.message}`));
-  await page.goto("/");
+  // A script error on load fails the test at once rather than at its timeout.
+  const crashed = new Promise<never>((_, reject) =>
+    page.on("pageerror", (e) => reject(new Error(`The app threw: ${e.message}`))),
+  );
+  crashed.catch(() => {});
+  await Promise.race([page.goto("/").then(() => page.getByRole("link", { name: "Bollard home" }).waitFor()), crashed]);
   await connect(page);
   return page;
 }

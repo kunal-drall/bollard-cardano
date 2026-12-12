@@ -36,4 +36,11 @@ for key in $keys; do
   fi
 done
 
+# The page must render: load the exact files about to go up in Chromium and
+# fail on any script error (a bundling fault once shipped a blank page).
+if ! BOLLARD_APP_DIR=.vercel/output/static npx playwright test e2e/smoke.spec.ts; then
+  echo "✗ The built app did not render (or Chromium is missing: npx playwright install chromium). Not deploying."
+  exit 1
+fi
+
 vercel deploy --prebuilt --prod

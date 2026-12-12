@@ -35,8 +35,8 @@ export function Home(props: {
           </h1>
           <p className="hero-lede">
             The loan goes into a smart wallet the borrower runs but can&apos;t empty. It pays only the
-            suppliers named in the loan, keeps the next instalment in reserve, and freezes the moment
-            a payment is late.
+            suppliers named in the loan, keeps the next instalment in reserve, and can only repay
+            once an instalment is due.
           </p>
           <div className="hero-cta">
             <button className="primary glow large" onClick={props.onOpen}>Open a facility</button>
@@ -70,10 +70,12 @@ export function Home(props: {
             Sending it to yourself as change is caught too.
           </Rule>
           <Rule glyph="reserve" title="Repayment reserve">
-            Every payment must leave the next instalment in the wallet.
+            Every payment to a supplier must leave the next instalment in the wallet. Repaying the
+            loan never needs it.
           </Rule>
           <Rule glyph="clock" title="Repayment first">
-            Once an instalment is due, the wallet can only spend in a transaction that repays it.
+            Once an instalment is due, the wallet can only repay, one instalment at a time, so a
+            borrower who falls behind can still catch up.
           </Rule>
           <Rule glyph="lock" title="Default and foreclosure" tone="breach">
             After the grace period anyone can record the default. The lender gets what is owed, the

@@ -188,7 +188,9 @@ each facility has its own addresses; `just show <id>` prints them.
   Chromium with a CIP-30 test wallet injected as `window.cardano`: the
   borrower creates a wallet config and opens a facility, the lender funds it,
   the borrower pays a supplier, a payment to the lender is rejected, and the
-  borrower repays from the wallet (`frontend/e2e/`). Extension wallets
+  borrower repays from the wallet (`frontend/e2e/`). A smoke test that needs
+  no chain loads the built app and fails on any script error; `just
+  deploy-app` runs it on the exact files before uploading. Extension wallets
   (Eternl, Lace) are tested by hand.
 - **Deployment script:** tests for the README section it writes
   (`off-chain/src/report.test.ts`).

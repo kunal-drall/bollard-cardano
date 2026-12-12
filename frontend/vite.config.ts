@@ -35,6 +35,15 @@ export default defineConfig({
     proxy: devnetProxy,
   },
   preview: { proxy: devnetProxy },
-  build: { target: "es2022", chunkSizeWarningLimit: 8000 },
+  build: {
+    target: "es2022",
+    chunkSizeWarningLimit: 8000,
+    // Evaluate CommonJS dependencies in the order Node would. The CBOR
+    // library under Mesh has an import cycle (CborString → Cbor → SubCborRef
+    // → CborString) that only works when Cbor loads first; by default the
+    // bundler hoists a module that loads CborString first, and the page
+    // fails with "Class extends value undefined".
+    commonjsOptions: { strictRequires: true },
+  },
   optimizeDeps: { esbuildOptions: { target: "es2022" } },
 });
