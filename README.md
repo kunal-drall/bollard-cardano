@@ -243,6 +243,12 @@ internally for this submission (the findings and fixes are in the
 [threat model](spec/threat-model.md), A12 and A17 to A23), but they have not
 had an independent audit. Do not use it with real funds.
 
+Next: stake the facility wallet's idle ADA. On an ADA loan, the money not yet
+paid out and the reserve could earn staking rewards while they wait, without
+leaving the wallet or being locked. The open question is who keeps the
+rewards: the borrower, to lower the cost of the loan, or the lender, to raise
+its return.
+
 ## Team
 
 - [@kunal-drall](https://github.com/kunal-drall)
