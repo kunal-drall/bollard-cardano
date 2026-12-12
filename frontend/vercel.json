@@ -4,7 +4,7 @@
   "installCommand": "npm install --no-fund --no-audit --loglevel=error",
   "buildCommand": "VITE_NETWORK=preprod VITE_CHAIN_PROXY=/api/blockfrost VITE_BLOCKFROST_PROJECT_ID= VITE_KOIOS_API_KEY= npm run build",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/api/blockfrost/:path*", "destination": "/api/blockfrost?path=:path*" }],
+  "rewrites": [{ "source": "/api/blockfrost/:path(.*)", "destination": "/api/blockfrost?path=:path" }],
   "headers": [
     {
       "source": "/(.*)",
