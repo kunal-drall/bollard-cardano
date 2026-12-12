@@ -172,6 +172,10 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
     });
     await send("open the facility", async () => opened.built);
     let f = await b.getFacility(opened.id);
+    // The wallet is staked with the borrower's own stake key, on a real node.
+    const borrowerStake = deserializeAddress(borrower.address).stakeCredentialHash;
+    expect(f.datum.walletStake).toBe(borrowerStake);
+    expect(deserializeAddress((await l.walletUtxo(f)).output.address).stakeCredentialHash).toBe(borrowerStake);
 
     // Lender: verify, then fund (a short validity window starts the clock soon).
     expect((await l.verify(f)).filter((c) => !c.ok)).toEqual([]);

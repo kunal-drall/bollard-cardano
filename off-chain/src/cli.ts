@@ -87,6 +87,7 @@ function describe(f: Facility): string {
     `  borrower      ${d.borrower.kind}:${d.borrower.hash}`,
     `  lender        ${d.lender ? `${d.lender.kind}:${d.lender.hash}` : "(open to any lender)"}`,
     `  wallet        ${f.scripts.walletAddress}`,
+    `  staking       ${d.walletStake ? `stake key ${d.walletStake} earns the wallet's rewards` : "wallet not staked"}`,
     `  payees        ${d.payees.map((p) => `${p.kind}:${p.hash}`).join(", ")}`,
   ];
   if (d.status === "active") {

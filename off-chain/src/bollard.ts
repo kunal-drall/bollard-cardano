@@ -73,6 +73,7 @@ import {
   facilityScripts,
   scriptAddress,
   scriptHash,
+  stakeKeyHash,
   walletAdminScript,
 } from "./scripts.js";
 import {
@@ -229,10 +230,15 @@ export class Bollard {
     return this.wallet;
   }
 
-  async me(): Promise<{ address: string; keyHash: string; credential: Credential }> {
+  async me(): Promise<{ address: string; keyHash: string; credential: Credential; stakeKeyHash: string | null }> {
     const { changeAddress } = await this.builder.readPayer(this.signer());
     const keyHash = paymentKeyHash(changeAddress);
-    return { address: changeAddress, keyHash, credential: { kind: "key", hash: keyHash } };
+    return {
+      address: changeAddress,
+      keyHash,
+      credential: { kind: "key", hash: keyHash },
+      stakeKeyHash: stakeKeyHash(changeAddress),
+    };
   }
 
   async protocolState(): Promise<{ utxo: UTxO; params: ProtocolParams }> {
@@ -259,6 +265,7 @@ export class Bollard {
       datum.seed,
       datum.walletConfig,
       this.networkId,
+      datum.walletStake,
     );
     return { id, utxo, datum, scripts };
   }
@@ -705,6 +712,13 @@ export class Bollard {
     walletConfig: string;
     terms: FacilityTerms;
     /**
+     * Stake key hash for the wallet's address. The wallet's ADA counts as
+     * that key's stake and earns its rewards, without moving or being locked.
+     * Defaults to the stake key in the borrower's own address, so the wallet
+     * earns with the rest of the borrower's ADA; null leaves it unstaked.
+     */
+    walletStake?: string | null;
+    /**
      * Whether the covenant's stake credential is already registered (someone
      * registered it first). Read from the provider when left out; Yaci Store
      * doesn't report registration state, so say it there.
@@ -712,18 +726,24 @@ export class Bollard {
     covenantRegistered?: boolean;
   }): Promise<{ built: BuiltTx; id: string }> {
     const me = await this.me();
+    const walletStake = input.walletStake === undefined ? me.stakeKeyHash : input.walletStake;
+    if (walletStake !== null && !/^[0-9a-f]{56}$/.test(walletStake)) {
+      throw new Error("The wallet's stake key must be a 28-byte key hash in hex");
+    }
     const s = facilityScripts(
       this.code,
       this.facilityHash,
       input.seed,
       input.walletConfig,
       this.networkId,
+      walletStake,
     );
     const t = input.terms;
     const datum: FacilityDatum = {
       borrower: me.credential,
       lender: t.lender ?? null,
       wallet: s.walletHash,
+      walletStake,
       seed: input.seed,
       walletConfig: input.walletConfig,
       loanPolicy: t.loanPolicy,

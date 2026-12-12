@@ -1,6 +1,6 @@
 //// Bollard on-chain types. See `spec/bollard.md` §2 and §4.
 
-use aiken/crypto.{ScriptHash}
+use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use cardano/address.{Address, Credential}
 use cardano/assets.{AssetName, PolicyId}
 use cardano/transaction.{OutputReference}
@@ -27,6 +27,11 @@ pub type FacilityDatum {
   /// The borrower's smart-wallet script hash: its payment credential and the
   /// policy of its NFT, which is named after the facility id.
   wallet: ScriptHash,
+  /// The stake key the wallet's address carries, if any. The ADA in the
+  /// wallet stays where it is but counts as that key's stake, so its staking
+  /// rewards go to that key's holder (the borrower's own key by default).
+  /// Fixed for the wallet's life: Open checks the wallet's address against it.
+  wallet_stake: Option<VerificationKeyHash>,
   /// The UTxO spent to open the facility; its hash is the facility id.
   seed: OutputReference,
   /// Policy of the borrower's wallet config (a contracts-library settings

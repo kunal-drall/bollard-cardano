@@ -76,6 +76,7 @@ FacilityDatum {
   borrower: Credential,
   lender: Option<Credential>,     -- fixed at Open (bilateral) or set by Fund
   wallet: ScriptHash,             -- smart wallet script hash (payment credential = NFT policy)
+  wallet_stake: Option<VerificationKeyHash>, -- stake key the wallet's address carries (None: unstaked)
   seed: OutputReference,          -- the UTxO spent at Open; facility_id = blake2b_256(cbor(seed))
   wallet_config: PolicyId,        -- policy of the borrower's WalletConfig settings UTxO
   loan_policy: PolicyId, loan_name: AssetName,
@@ -112,7 +113,7 @@ ADA, the beacon and the loan asset.
 | Tx | Facility redeemer | Who | Rules |
 | --- | --- | --- | --- |
 | **Prepare** | n/a | borrower | Registers the `wallet_admin(facility_policy, facility_id)` stake credential. This needs a transaction of its own, because the admin must be registered before the wallet mint can invoke it. The client picks the seed at random among the borrower's plain-ADA UTxOs of at least 3 ADA (leaving enough to pay for Prepare), and skips this step when the admin is already registered. The seed must exist before Prepare and stay unspent until Open, so a wallet with nothing to spare (often a single UTxO) first sends 5 ADA to itself. |
-| **Open** | mint `Create{seed}` | borrower | Spends `seed` and mints the beacon. Creates the facility (`Open`, `d.seed = seed`, `paid 0`, `funded_at 0`, `wallet_closed False`) and, in the same transaction, the smart wallet (NFT `facility_id`, `spenders = [covenant ↦ 0]`, `depositors = [covenant ↦ 0]`), and registers `covenant`. The borrower is a key and signs. Not paused; terms valid (`principal`, `installment`, `n`, `interval > 0`, `n*installment ≥ principal`, `grace ≥ min_grace_ms`, `n ≤ 1,000`); `payees` non-empty and without the borrower; the datum is at most 2,048 bytes; the new wallet holds only ADA and its NFT `(wallet, facility_id)`, minted in this transaction. |
+| **Open** | mint `Create{seed}` | borrower | Spends `seed` and mints the beacon. Creates the facility (`Open`, `d.seed = seed`, `paid 0`, `funded_at 0`, `wallet_closed False`) and, in the same transaction, the smart wallet (NFT `facility_id`, `spenders = [covenant ↦ 0]`, `depositors = [covenant ↦ 0]`), and registers `covenant`. The borrower is a key and signs. Not paused; terms valid (`principal`, `installment`, `n`, `interval > 0`, `n*installment ≥ principal`, `grace ≥ min_grace_ms`, `n ≤ 1,000`); `payees` non-empty and without the borrower; the datum is at most 2,048 bytes; the new wallet holds only ADA and its NFT `(wallet, facility_id)`, minted in this transaction, at the address `(Script(wallet), wallet_stake)`: staked with that key, or not at all. |
 | **Fund** | `Fund{lender}` | lender | `Open → Active`. Not paused. `fee = n * installment * min(fee_bps, 200) / 10000`. The wallet is spent with `Deposit` (the covenant runs as its depositor) and its loan-asset balance rises by at least `principal - fee`. When `fee > 0`, an output at `treasury`, tagged with inline datum `facility_id`, carries at least `fee`. `funded_at` is the finite validity **upper** bound. If `lender` was fixed at Open, the redeemer must match it. |
 | **Spend** | n/a (wallet `Spend`) | borrower | `covenant` rules (§6). The facility is a reference input. |
 | **Repay** | `Repay` | anyone | `Active`. The facility gains at least `installment` of the loan asset; `paid + 1`, and `Repaid` once `paid = n`. A late repayment is accepted until someone marks the default. |
@@ -179,6 +180,23 @@ A foreclosure normally fits with the wallet's scripts inline. If it ever does
 not, the client publishes the wallet and covenant scripts as reference
 scripts at the forecloser's own address first (the ADA stays theirs) and
 forecloses with them.
+
+### Staking
+
+The wallet's address carries the stake key in `wallet_stake`, so its ADA
+counts as that key's stake and earns that key's rewards. Staking never moves
+or locks the ADA, and the rewards build up in the key's own reward account,
+outside the wallet, so nothing the covenant or the lender relies on changes.
+The client uses the stake key in the borrower's own address, so the wallet's
+ADA earns along with the rest of the borrower's; the borrower may name
+another key, or none. Only a key may be named.
+
+The rewards go to the borrower, not the lender, because the stake part is
+fixed when the wallet is created (the library keeps the wallet at its full
+address on every spend and deposit), and that happens at Open, before any
+lender exists. It matters for ADA loans: a wallet holding a token loan holds
+only its minimum ADA. Open checks the wallet's address against the datum, so
+clients find the wallet at the address the datum names.
 
 ### Reference script
 

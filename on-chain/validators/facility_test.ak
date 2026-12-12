@@ -7,12 +7,12 @@ use aiken/interval
 use aiken/primitive/bytearray
 use aiken/primitive/string
 use bollard/fixtures.{
-  active_datum, ada, beacon, borrower_pkh, facility_input, facility_output,
-  facility_policy, facility_ref, funded_at, grace_ms, id, interval_ms, key_input,
-  key_output, lender, lender_pkh, loan, open_datum, params, plus, seed,
-  settings_input, settings_name, settings_policy, stake_pkh, stranger_pkh,
-  tagged_output, treasury_pkh, tx, wallet_input, wallet_nft, wallet_output,
-  with_status,
+  active_datum, ada, beacon, borrower_pkh, borrower_stake_pkh, facility_input,
+  facility_output, facility_policy, facility_ref, funded_at, grace_ms, id,
+  interval_ms, key_input, key_output, lender, lender_pkh, loan, open_datum,
+  params, plus, seed, settings_input, settings_name, settings_policy, stake_pkh,
+  stranger_pkh, tagged_output, treasury_pkh, tx, wallet_hash, wallet_input,
+  wallet_nft, wallet_output, with_status,
 }
 use bollard/types.{
   Active, Burn, Cancel, Claim, Create, Defaulted, FacilityDatum, Finish,
@@ -188,6 +188,67 @@ test create_fails_when_wallet_starts_with_tokens() fail {
   run_mint(
     Create { seed: seed() },
     Transaction { ..t, outputs, mint: assets.merge(t.mint, junk) },
+  )
+}
+
+/// `open_tx` with the new wallet's output moved to `wallet_at`.
+fn open_with_wallet_at(
+  d: FacilityDatum,
+  wallet_at: address.Address,
+) -> Transaction {
+  let t = open_tx(d, False)
+  let outputs =
+    list.map(
+      t.outputs,
+      fn(o) {
+        if o == wallet_output(0) {
+          Output { ..o, address: wallet_at }
+        } else {
+          o
+        }
+      },
+    )
+  Transaction { ..t, outputs }
+}
+
+test create_ok_with_unstaked_wallet() {
+  let d = FacilityDatum { ..open_datum(), wallet_stake: None }
+  run_mint(
+    Create { seed: seed() },
+    open_with_wallet_at(d, address.from_script(wallet_hash)),
+  )
+}
+
+test create_fails_when_wallet_staked_with_another_key() fail {
+  // Clients look for the wallet at the address the datum names.
+  let elsewhere =
+    address.from_script(wallet_hash)
+      |> address.with_delegation_key(stranger_pkh)
+  run_mint(
+    Create { seed: seed() },
+    open_with_wallet_at(open_datum(), elsewhere),
+  )
+}
+
+test create_fails_when_wallet_unstaked_but_datum_names_a_key() fail {
+  run_mint(
+    Create { seed: seed() },
+    open_with_wallet_at(open_datum(), address.from_script(wallet_hash)),
+  )
+}
+
+test create_fails_when_wallet_staked_but_datum_names_none() fail {
+  let d = FacilityDatum { ..open_datum(), wallet_stake: None }
+  run_mint(Create { seed: seed() }, open_tx(d, False))
+}
+
+test create_fails_when_wallet_staked_with_a_script() fail {
+  let scripted =
+    address.from_script(wallet_hash)
+      |> address.with_delegation_script(borrower_stake_pkh)
+  run_mint(
+    Create { seed: seed() },
+    open_with_wallet_at(open_datum(), scripted),
   )
 }
 

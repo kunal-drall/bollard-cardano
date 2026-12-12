@@ -120,6 +120,14 @@ const reload = (f: Facility, who: Party = lender) => who.bollard.getFacility(f.i
   it("opens, funds, spends under the covenant, defaults and forecloses", async () => {
     let f = await openFacility();
     expect(f.datum.status).toBe("open");
+    // By default the wallet is staked with the borrower's own stake key, so
+    // its ADA earns rewards for the borrower without leaving the wallet.
+    const borrowerStake = deserializeAddress(borrower.address).stakeCredentialHash;
+    expect(borrowerStake).toMatch(/^[0-9a-f]{56}$/);
+    expect(f.datum.walletStake).toBe(borrowerStake);
+    const walletAt = deserializeAddress((await lender.bollard.walletUtxo(f)).output.address);
+    expect(walletAt.scriptHash).toBe(f.datum.wallet);
+    expect(walletAt.stakeCredentialHash).toBe(borrowerStake);
 
     // The lender rebuilds the wallet from public data before funding.
     const checks = await lender.bollard.verify(f);
@@ -136,6 +144,8 @@ const reload = (f: Facility, who: Party = lender) => who.bollard.getFacility(f.i
     // Use of proceeds: an approved payee can be paid...
     await emu.send(await borrower.bollard.spend(f, [{ address: payee.address, amount: 200n }]));
     expect(await balance(payee.address)).toBe(200n);
+    // The wallet keeps its address, stake key included, through every spend.
+    expect((await lender.bollard.walletUtxo(f)).output.address).toBe(f.scripts.walletAddress);
     // ...the borrower itself or anyone else cannot.
     const covenantRejects = /withdrawal: script evaluation failed/;
     await expect(
@@ -330,6 +340,35 @@ const reload = (f: Facility, who: Party = lender) => who.bollard.getFacility(f.i
     emu.registered.add(withdrawalScriptAddress(admin, 0));
     expect((await borrower.bollard.prepare(seed)).built).toBeUndefined();
     emu.registered.clear();
+  }, 300_000);
+
+  it("stakes the wallet with the key the borrower picks, or not at all", async () => {
+    const prepared = await borrower.bollard.prepare();
+    await emu.send(prepared.built!);
+    const open = (walletStake: string | null) =>
+      borrower.bollard.open({ seed: prepared.seed, walletConfig, terms: terms(), walletStake });
+    await expect(open("b5")).rejects.toThrow(/stake key must be a 28-byte key hash/);
+
+    // Unstaked: an enterprise wallet address, found and funded as usual.
+    const unstaked = await open(null);
+    await emu.send(unstaked.built);
+    let f = await lender.bollard.getFacility(unstaked.id);
+    expect(f.datum.walletStake).toBeNull();
+    expect(deserializeAddress(f.scripts.walletAddress).stakeCredentialHash).toBeFalsy();
+    expect((await lender.bollard.verify(f)).filter((c) => !c.ok)).toEqual([]);
+    await emu.send(await lender.bollard.fund(f));
+    f = await reload(f);
+    expect(await lender.bollard.walletBalance(f)).toBe(995n);
+
+    // Another key the borrower names (the rewards are its to give away).
+    const other = deserializeAddress(stranger.address).stakeCredentialHash;
+    const next = await borrower.bollard.prepare();
+    await emu.send(next.built!);
+    const staked = await borrower.bollard.open({ seed: next.seed, walletConfig, terms: terms(), walletStake: other });
+    await emu.send(staked.built);
+    const g = await lender.bollard.getFacility(staked.id);
+    expect(g.datum.walletStake).toBe(other);
+    expect(deserializeAddress((await lender.bollard.walletUtxo(g)).output.address).stakeCredentialHash).toBe(other);
   }, 300_000);
 
   it("sets a seed aside first for a wallet with a single UTxO", async () => {

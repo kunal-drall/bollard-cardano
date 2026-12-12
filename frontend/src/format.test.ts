@@ -7,6 +7,7 @@ import {
   formatDuration,
   parseAmount,
   shortHash,
+  stakeLabel,
 } from "./format";
 
 describe("amounts", () => {
@@ -63,6 +64,9 @@ describe("names", () => {
     expect(shortHash(hash)).toBe("ababab…ababab");
     expect(shortHash("abc")).toBe("abc");
     expect(credentialLabel({ kind: "key", hash }, hash)).toBe("You");
+    expect(stakeLabel(null, hash)).toBe("None: the wallet is not staked");
+    expect(stakeLabel(hash, hash)).toMatch(/^Yours/);
+    expect(stakeLabel(hash, null)).toBe(`Stake key ${shortHash(hash)}, chosen by the borrower`);
     expect(credentialLabel({ kind: "script", hash })).toBe("Script ababab…ababab");
   });
 });

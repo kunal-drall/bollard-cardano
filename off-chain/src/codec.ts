@@ -27,6 +27,8 @@ export type FacilityDatum = {
   borrower: Credential;
   lender: Credential | null;
   wallet: string;
+  /** Stake key hash the wallet's address carries; null for an unstaked wallet. */
+  walletStake: string | null;
   seed: OutRef;
   walletConfig: string;
   loanPolicy: string;
@@ -67,6 +69,7 @@ export function facilityDatumToData(d: FacilityDatum): Data {
     credentialToData(d.borrower),
     optionToData(d.lender, credentialToData),
     d.wallet,
+    optionToData(d.walletStake, (k) => k),
     mOutputReference(d.seed.txHash, d.seed.outputIndex),
     d.walletConfig,
     d.loanPolicy,
@@ -164,32 +167,34 @@ export function credentialFromJson(j: PlutusJson | undefined): Credential {
 
 export function facilityDatumFromJson(j: PlutusJson): FacilityDatum {
   const { ix, fields: f } = constr(j, "FacilityDatum");
-  if (ix !== 0 || f.length !== 17) throw new Error("Not a FacilityDatum");
+  if (ix !== 0 || f.length !== 18) throw new Error("Not a FacilityDatum");
   const lender = constr(f[1], "lender");
-  const seed = constr(f[3], "seed").fields;
-  const status = STATUSES[constr(f[15], "status").ix];
+  const stake = constr(f[3], "wallet_stake");
+  const seed = constr(f[4], "seed").fields;
+  const status = STATUSES[constr(f[16], "status").ix];
   if (status === undefined) throw new Error("Unknown status");
   return {
     borrower: credentialFromJson(f[0]),
     lender: lender.ix === 0 ? credentialFromJson(lender.fields[0]) : null,
     wallet: bytes(f[2], "wallet"),
+    walletStake: stake.ix === 0 ? bytes(stake.fields[0], "wallet_stake") : null,
     seed: {
       txHash: bytes(seed[0], "seed tx"),
       outputIndex: Number(int(seed[1], "seed index")),
     },
-    walletConfig: bytes(f[4], "wallet_config"),
-    loanPolicy: bytes(f[5], "loan_policy"),
-    loanName: bytes(f[6], "loan_name"),
-    principal: int(f[7], "principal"),
-    installment: int(f[8], "installment"),
-    installments: int(f[9], "installments"),
-    intervalMs: int(f[10], "interval_ms"),
-    graceMs: int(f[11], "grace_ms"),
-    payees: list(f[12], "payees").map(credentialFromJson),
-    fundedAt: int(f[13], "funded_at"),
-    paid: int(f[14], "paid"),
+    walletConfig: bytes(f[5], "wallet_config"),
+    loanPolicy: bytes(f[6], "loan_policy"),
+    loanName: bytes(f[7], "loan_name"),
+    principal: int(f[8], "principal"),
+    installment: int(f[9], "installment"),
+    installments: int(f[10], "installments"),
+    intervalMs: int(f[11], "interval_ms"),
+    graceMs: int(f[12], "grace_ms"),
+    payees: list(f[13], "payees").map(credentialFromJson),
+    fundedAt: int(f[14], "funded_at"),
+    paid: int(f[15], "paid"),
     status,
-    walletClosed: bool(f[16], "wallet_closed"),
+    walletClosed: bool(f[17], "wallet_closed"),
   };
 }
 

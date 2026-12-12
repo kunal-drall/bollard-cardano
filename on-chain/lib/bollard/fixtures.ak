@@ -56,6 +56,10 @@ pub const stranger_pkh =
 pub const stake_pkh =
   #"5c000000000000000000000000000000000000000000000000000000"
 
+/// The borrower's stake key, which the wallet's address carries.
+pub const borrower_stake_pkh =
+  #"b5000000000000000000000000000000000000000000000000000000"
+
 pub fn seed() -> OutputReference {
   OutputReference {
     transaction_id: #"5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed",
@@ -86,6 +90,7 @@ pub fn facility_address() -> Address {
 
 pub fn wallet_address() -> Address {
   address.from_script(wallet_hash)
+    |> address.with_delegation_key(borrower_stake_pkh)
 }
 
 pub fn key_address(pkh: ByteArray) -> Address {
@@ -120,6 +125,7 @@ pub fn open_datum() -> FacilityDatum {
     borrower: borrower(),
     lender: None,
     wallet: wallet_hash,
+    wallet_stake: Some(borrower_stake_pkh),
     seed: seed(),
     wallet_config: wallet_config_policy,
     loan_policy,

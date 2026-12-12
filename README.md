@@ -29,7 +29,9 @@ It is built for the alwaystrue Cardano DevX Hackathon on IOG's
    size and count, interval, grace period, and the payees the loan may pay.
    Opening creates the facility and an empty covenant wallet in one
    transaction (after a short transaction that registers the facility's wallet
-   admin).
+   admin). The wallet is staked with the borrower's own stake key, so any ADA
+   in it earns staking rewards for the borrower without moving or being
+   locked.
 2. **Fund (lender).** The lender's client rebuilds the wallet's scripts from
    the facility's public data and checks they match what is on chain. Funding
    moves the principal into the wallet, minus the protocol's origination fee
@@ -163,17 +165,18 @@ each facility has its own addresses; `just show <id>` prints them.
 
 ## Tests
 
-- **On-chain:** 127 Aiken checks across `facility_test.ak` and
+- **On-chain:** 132 Aiken checks across `facility_test.ak` and
   `covenant_test.ak`: every redeemer's accept and reject paths, the attacks
   in the [threat model](spec/threat-model.md), and a shared test vector for
   the facility id. Each rule added after the security review was checked by
   disabling it and confirming a test fails.
-- **Client:** codec round trips, plus eight lifecycles against the real
+- **Client:** codec round trips, plus nine lifecycles against the real
   scripts in an in-memory emulator that evaluates them: default and
   foreclosure, repayment and release, catching up from the wallet when two
   instalments behind on an ADA loan, cancellation, a paused protocol, an Open
   after someone registered the covenant first, a borrower whose wallet holds
-  a single UTxO, and terms the facility would refuse. They include the
+  a single UTxO, terms the facility would refuse, and wallets staked with the
+  borrower's key, another key, or none. They include the
   covenant rejecting payments to the borrower, to a stranger, and below the
   reserve; refusing a deposit of 100 junk tokens; ADA pushed into the
   scripts' reward accounts; and the lender's checks flagging a payee who
@@ -240,14 +243,8 @@ Things we ran into, in case they help the library's next release:
 
 Hackathon project, preprod only. The validators and client were reviewed
 internally for this submission (the findings and fixes are in the
-[threat model](spec/threat-model.md), A12 and A17 to A23), but they have not
+[threat model](spec/threat-model.md), A12 and A17 to A24), but they have not
 had an independent audit. Do not use it with real funds.
-
-Next: stake the facility wallet's idle ADA. On an ADA loan, the money not yet
-paid out and the reserve could earn staking rewards while they wait, without
-leaving the wallet or being locked. The open question is who keeps the
-rewards: the borrower, to lower the cost of the loan, or the lender, to raise
-its return.
 
 ## Team
 

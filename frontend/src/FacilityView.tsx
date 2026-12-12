@@ -20,6 +20,7 @@ import {
   formatDuration,
   formatTime,
   parseAmount,
+  stakeLabel,
 } from "./chain";
 import { Schedule } from "./Schedule";
 
@@ -98,6 +99,12 @@ export function FacilityView({ f, client, me, params, now, run }: Props) {
             )}
           </dd>
         </div>
+        {!d.walletClosed && (
+          <div>
+            <dt>Staking rewards</dt>
+            <dd>{stakeLabel(d.walletStake, me?.stakeKeyHash)}</dd>
+          </div>
+        )}
         {d.status !== "open" && (
           <div>
             <dt>Repaid, not yet collected</dt>

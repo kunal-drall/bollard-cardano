@@ -26,7 +26,7 @@ import { OpenFacility } from "./OpenFacility";
 
 const DOCS_URL = "https://github.com/kunal-drall/bollard-cardano#readme";
 
-export type Me = { address: string; keyHash: string };
+export type Me = { address: string; keyHash: string; stakeKeyHash: string | null };
 export type Built = Awaited<ReturnType<Bollard["fund"]>>;
 /** Build, sign, submit and wait for one transaction; `relabel` renames the step shown. */
 export type Run = (

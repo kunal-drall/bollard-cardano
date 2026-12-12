@@ -6,6 +6,7 @@ use aiken/cbor
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/math
+use aiken/option
 use aiken/primitive/bytearray
 use bollard/types.{
   Active, Burn, Cancel, Claim, Create, Defaulted, FacilityDatum, FacilityMint,
@@ -18,7 +19,7 @@ use bollard/utils.{
   only_expected_assets, outstanding, read_params, tagged_output_to,
   wallet_burned,
 }
-use cardano/address.{Address, Credential, Script, VerificationKey}
+use cardano/address.{Address, Credential, Inline, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction,
@@ -250,6 +251,12 @@ fn validate_open(
     // NFT named after the facility, holding nothing but ADA and that NFT.
     assets.quantity_of(tx.mint, d.wallet, id) == 1,
     assets.without_lovelace(wallet_out.value) == assets.from_asset(d.wallet, id, 1),
+    // At the address the datum names: staked with `wallet_stake`, or not at
+    // all. The wallet keeps that address for life, so anyone can find it.
+    wallet_out.address.stake_credential == option.map(
+      d.wallet_stake,
+      fn(k) { Inline(VerificationKey(k)) },
+    ),
   }
 }
 

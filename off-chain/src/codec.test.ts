@@ -18,6 +18,7 @@ const datum: FacilityDatum = {
   borrower: { kind: "key", hash: "b0".repeat(28) },
   lender: { kind: "script", hash: "1e".repeat(28) },
   wallet: "ab".repeat(28),
+  walletStake: "b5".repeat(28),
   seed: { txHash: "cd".repeat(32), outputIndex: 3 },
   walletConfig: "77".repeat(28),
   loanPolicy: "55".repeat(28),
@@ -50,7 +51,7 @@ describe("codec", () => {
   it("round-trips the facility datum", () => {
     const cbor = serializeData(facilityDatumToData(datum), "Mesh");
     expect(decodeFacilityDatum(cbor)).toEqual(datum);
-    const open = { ...datum, lender: null, status: "open" as const, walletClosed: true };
+    const open = { ...datum, lender: null, walletStake: null, status: "open" as const, walletClosed: true };
     expect(decodeFacilityDatum(serializeData(facilityDatumToData(open), "Mesh"))).toEqual(open);
   });
 

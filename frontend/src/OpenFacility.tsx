@@ -208,6 +208,9 @@ export function OpenFacility(props: {
           {error && <p className="error">{error}</p>}
           <button className="primary" type="submit">Open the facility</button>
           <p className="quiet">
+            {me.stakeKeyHash
+              ? "The new wallet is staked with your own stake key: the ADA in it earns staking rewards for you without moving or being locked. "
+              : "Your address has no stake key, so the new wallet will not be staked. "}
             Opening takes two transactions: the first registers the facility&apos;s wallet admin
             script, the second creates the wallet and the facility. If your wallet holds a single
             UTxO, a third one first sets 5 ADA aside for the facility&apos;s seed.

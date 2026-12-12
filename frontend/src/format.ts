@@ -69,6 +69,13 @@ export function credentialLabel(c: Credential, me?: string): string {
   return `${c.kind === "key" ? "Key" : "Script"} ${shortHash(c.hash)}`;
 }
 
+/** Who the staking rewards on a facility wallet's ADA go to. */
+export function stakeLabel(walletStake: string | null, myStakeKey?: string | null): string {
+  if (walletStake === null) return "None: the wallet is not staked";
+  if (myStakeKey && walletStake === myStakeKey) return "Yours: the wallet is staked with your stake key";
+  return `Stake key ${shortHash(walletStake)}, chosen by the borrower`;
+}
+
 /** A transaction failure in words a person can act on. */
 export function explainError(e: unknown): string {
   const m = e instanceof Error ? e.message : typeof e === "object" && e && "info" in e ? String((e as { info: unknown }).info) : String(e);

@@ -13,7 +13,6 @@ import {
 import {
   SETTINGS_TOKEN_NAME,
   smartWalletScript,
-  smartWalletScriptAddress,
   type WalletDatum,
 } from "@contracts-library/meshjs";
 import { type Credential, credentialToData, facilityId, type OutRef } from "./codec.js";
@@ -38,6 +37,11 @@ export function paymentCredential(address: string): Credential {
   if (parsed.pubKeyHash) return { kind: "key", hash: parsed.pubKeyHash };
   if (parsed.scriptHash) return { kind: "script", hash: parsed.scriptHash };
   throw new Error(`${address.slice(0, 20)}… has no payment credential`);
+}
+
+/** The stake key hash of a bech32 address; null if it has none, or a script. */
+export function stakeKeyHash(address: string): string | null {
+  return deserializeAddress(address).stakeCredentialHash || null;
 }
 
 export function credentialAddress(c: Credential, networkId: number): string {
@@ -88,7 +92,10 @@ export type FacilityScripts = {
   adminHash: string;
   wallet: PlutusScript;
   walletHash: string;
+  /** The wallet's address: its script, staked with `walletStake` if set. */
   walletAddress: string;
+  /** Stake key hash the wallet's address carries (null: unstaked). */
+  walletStake: string | null;
   walletUnit: string;
   covenant: PlutusScript;
   covenantHash: string;
@@ -98,7 +105,9 @@ export type FacilityScripts = {
 
 /**
  * Rebuild a facility's per-facility scripts. `walletConfig` is the policy of
- * the borrower's wallet-config settings instance (members and threshold).
+ * the borrower's wallet-config settings instance (members and threshold);
+ * `walletStake` is the stake key hash in the facility datum, which the
+ * wallet's address carries.
  */
 export function facilityScripts(
   code: BollardCode,
@@ -106,6 +115,7 @@ export function facilityScripts(
   seed: OutRef,
   walletConfig: string,
   networkId: number,
+  walletStake: string | null = null,
 ): FacilityScripts {
   const id = facilityId(seed);
   const admin = walletAdminScript(code, facilityPolicy, id);
@@ -128,7 +138,8 @@ export function facilityScripts(
     adminHash,
     wallet,
     walletHash,
-    walletAddress: smartWalletScriptAddress(wallet, networkId),
+    walletAddress: serializePlutusScript(wallet, walletStake ?? undefined, networkId, false).address,
+    walletStake,
     walletUnit: walletHash + id,
     covenant,
     covenantHash,
