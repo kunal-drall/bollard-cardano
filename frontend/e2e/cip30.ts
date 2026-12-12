@@ -5,12 +5,13 @@
 // Eternl or Lace, so a test drives the real connect, sign and submit paths.
 
 import type { BrowserContext } from "@playwright/test";
-import { type ChainProvider, MeshWallet } from "bollard-off-chain/node";
+import { CachedFetcher, type ChainProvider, MeshWallet } from "bollard-off-chain/node";
 
 export const TEST_WALLET_NAME = "Bollard test wallet";
 
 export type TestWallet = {
   wallet: MeshWallet;
+  provider: ChainProvider;
   address: string;
   /** Every transaction the page asked this wallet to sign. */
   signed: string[];
@@ -26,15 +27,19 @@ export async function newTestWallet(provider: ChainProvider): Promise<TestWallet
     key: { type: "mnemonic", words },
   });
   await wallet.init();
-  return { wallet, address: await wallet.getChangeAddress(), signed: [] };
+  return { wallet, provider, address: await wallet.getChangeAddress(), signed: [] };
 }
 
 /** Install `w` as a CIP-30 wallet in every page this context opens. */
 export async function installWallet(context: BrowserContext, w: TestWallet): Promise<void> {
+  // The page submits through its own provider, so this process never sees
+  // those submissions: forget the provider's briefly cached UTxOs (10 s, ten
+  // devnet blocks) before every answer, as an extension wallet tracks its own.
+  const fresh = () => CachedFetcher.wrap(w.provider).clearVolatile();
   const api: Record<string, (...args: never[]) => Promise<unknown>> = {
     getNetworkId: async () => 0,
-    getUtxos: async () => w.wallet.getUtxosHex(),
-    getCollateral: async () => w.wallet.getCollateralHex(),
+    getUtxos: async () => (fresh(), w.wallet.getUtxosHex()),
+    getCollateral: async () => (fresh(), w.wallet.getCollateralHex()),
     getUsedAddresses: async () => w.wallet.getUsedAddressesHex(),
     getUnusedAddresses: async () => w.wallet.getUnusedAddressesHex(),
     getChangeAddress: async () => w.wallet.getChangeAddressHex(),

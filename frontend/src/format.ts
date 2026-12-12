@@ -75,7 +75,17 @@ export function explainError(e: unknown): string {
   if (/script evaluation failed|evaluat(e|ion) (failed|error)|ValidationError/i.test(m)) {
     return "a Bollard script rejected this transaction: the facility or covenant rules don't allow it";
   }
-  if (/user declined|declined|rejected by user|user rejected|refused/i.test(m)) return "you declined to sign";
+  // CIP-30: a signing error with code 2 is the user declining.
+  const code = typeof e === "object" && e && "code" in e ? (e as { code: unknown }).code : undefined;
+  if (code === 2 || /user declined|declined to sign|rejected by user|user rejected|user cancel/i.test(m)) {
+    return "you declined to sign";
+  }
+  if (/BadInputsUTxO|already (been )?spent|refused|tx\/submit|submission failed/i.test(m)) {
+    return (
+      "the network refused the transaction, often because something it spends changed after it " +
+      `was built. Refresh and try again (${m.length > 160 ? `${m.slice(0, 160)}…` : m})`
+    );
+  }
   if (/collateral/i.test(m)) {
     return "your wallet has no collateral set. Turn on collateral (about 5 test ADA) in its settings, then try again";
   }

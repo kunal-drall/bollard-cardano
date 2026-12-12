@@ -71,6 +71,11 @@ describe("errors", () => {
   it("explains the failures people hit", () => {
     expect(explainError(new Error("Tx script evaluation failed: covenant"))).toMatch(/rejected this transaction/);
     expect(explainError({ code: 2, info: "user declined to sign tx" })).toBe("you declined to sign");
+    expect(explainError({ code: 2, info: "something else" })).toBe("you declined to sign");
+    // A node refusing the transaction is not the user declining.
+    expect(explainError(new Error("The submitter refused the transaction: BadInputsUTxO"))).toMatch(
+      /^the network refused the transaction.*BadInputsUTxO/,
+    );
     expect(explainError(new Error("No collateral found"))).toMatch(/collateral/);
     expect(explainError(new Error("UTxO Balance Insufficient"))).toMatch(/enough test ADA/);
     expect(explainError(new Error("timed out waiting for abc"))).toMatch(/explorer/);

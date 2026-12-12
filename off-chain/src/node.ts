@@ -195,7 +195,7 @@ export async function createBollardFromEnv(env: BollardEnv, deployment: Deployme
 // ----------------------------------------------------------------- waits
 
 export { waitForTx, waitUntil } from "./wait.js";
-export { MeshWallet, YaciProvider } from "@meshsdk/core";
+export { CachedFetcher, MeshWallet, YaciProvider } from "@meshsdk/core";
 export type { ChainProvider } from "./contract.js";
 
 /** On a local Yaci devnet, fund an address from its faucet (`ada` in ADA). */
