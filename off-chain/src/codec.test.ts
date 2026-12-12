@@ -65,9 +65,11 @@ describe("codec", () => {
   });
 
   it("caps the origination fee like the validator", () => {
-    expect(originationFee(1_000n, 50)).toBe(5n);
-    expect(originationFee(1_000n, 1_000)).toBe(20n); // capped at 2%
-    expect(originationFee(1_000n, -5)).toBe(0n);
+    // On what is repaid: 3 × 360 = 1,080.
+    const terms = { installment: 360n, installments: 3n };
+    expect(originationFee(terms, 50)).toBe(5n);
+    expect(originationFee(terms, 1_000)).toBe(21n); // capped at 2%
+    expect(originationFee(terms, -5)).toBe(0n);
   });
 
   it("computes the schedule", () => {

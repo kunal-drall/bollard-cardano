@@ -372,9 +372,9 @@ async function simple(
 }
 
 /**
- * Foreclose. A wallet someone stuffed with tokens is too large to foreclose
- * with its scripts inline: they are then published as reference scripts at
- * your own address first (the ADA stays yours).
+ * Foreclose. If the transaction is too large with the wallet's scripts
+ * inline, they are published as reference scripts at your own address first
+ * (the ADA stays yours).
  */
 async function forecloseCmd(args: string[]) {
   const env = requireEnv();
@@ -385,7 +385,7 @@ async function forecloseCmd(args: string[]) {
     built = await bollard.foreclose(f);
   } catch (e) {
     if (!tooLarge(e)) throw e;
-    console.log("The wallet holds too many tokens to foreclose with its scripts inline; publishing them as reference scripts at your address first.");
+    console.log("Too large to foreclose with the wallet's scripts inline; publishing them as reference scripts at your address first.");
     const published = await bollard.publishWalletScripts(f);
     await send(published.built, provider, "wallet scripts published");
     built = await bollard.foreclose(f, published.refs);

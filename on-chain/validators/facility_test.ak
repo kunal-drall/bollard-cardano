@@ -5,6 +5,7 @@ use aiken/collection/list
 use aiken/crypto
 use aiken/interval
 use aiken/primitive/bytearray
+use aiken/primitive/string
 use bollard/fixtures.{
   active_datum, ada, beacon, borrower_pkh, facility_input, facility_output,
   facility_policy, facility_ref, funded_at, grace_ms, id, interval_ms, key_input,
@@ -14,8 +15,8 @@ use bollard/fixtures.{
   with_status,
 }
 use bollard/types.{
-  Burn, Cancel, Claim, Create, Defaulted, FacilityDatum, Finish, Foreclose, Fund,
-  MarkDefault, Release, Repaid, Repay,
+  Active, Burn, Cancel, Claim, Create, Defaulted, FacilityDatum, Finish,
+  Foreclose, Fund, MarkDefault, Release, Repaid, Repay,
 }
 use bollard/utils
 use cardano/address
@@ -115,6 +116,87 @@ test create_fails_with_wrong_seed_in_datum() fail {
 
 test create_fails_when_not_open() fail {
   run_mint(Create { seed: seed() }, open_tx(active_datum(0), False))
+}
+
+test create_fails_with_script_borrower() fail {
+  // A script might be unable to spend a foreclosure refund sent to it.
+  let d =
+    FacilityDatum { ..open_datum(), borrower: address.Script(borrower_pkh) }
+  let t =
+    Transaction {
+      ..open_tx(d, False),
+      withdrawals: [Pair(address.Script(borrower_pkh), 0)],
+    }
+  run_mint(Create { seed: seed() }, t)
+}
+
+test create_fails_when_borrower_is_a_payee() fail {
+  let d =
+    FacilityDatum {
+      ..open_datum(),
+      payees: [address.VerificationKey(borrower_pkh)],
+    }
+  run_mint(Create { seed: seed() }, open_tx(d, False))
+}
+
+test create_ok_with_most_instalments() {
+  let d = FacilityDatum { ..open_datum(), installments: 1_000 }
+  run_mint(Create { seed: seed() }, open_tx(d, False))
+}
+
+test create_fails_with_too_many_instalments() fail {
+  // An app drawing one row per instalment would hang on 2^32 of them.
+  let d = FacilityDatum { ..open_datum(), installments: 1_001 }
+  run_mint(Create { seed: seed() }, open_tx(d, False))
+}
+
+test create_ok_with_32_payees() {
+  let payees =
+    list.map(
+      list.range(1, 32),
+      fn(i) { address.VerificationKey(bytearray.push(#"", i) |> pad28) },
+    )
+  run_mint(
+    Create { seed: seed() },
+    open_tx(FacilityDatum { ..open_datum(), payees }, False),
+  )
+}
+
+test create_fails_with_oversized_datum() fail {
+  // A 12 KB payee would make foreclosure too large for any transaction.
+  let huge = bytearray.from_string(string_of(12_000))
+  let d =
+    FacilityDatum { ..open_datum(), payees: [address.VerificationKey(huge)] }
+  run_mint(Create { seed: seed() }, open_tx(d, False))
+}
+
+test create_fails_when_wallet_starts_with_tokens() fail {
+  // Born stuffed, the wallet's own spend check would not fit the budget.
+  let junk = assets.from_asset(#"7070", #"6a756e6b", 1)
+  let t = open_tx(open_datum(), False)
+  let outputs =
+    list.map(
+      t.outputs,
+      fn(o) {
+        if o == wallet_output(0) {
+          Output { ..o, value: assets.merge(o.value, junk) }
+        } else {
+          o
+        }
+      },
+    )
+  run_mint(
+    Create { seed: seed() },
+    Transaction { ..t, outputs, mint: assets.merge(t.mint, junk) },
+  )
+}
+
+fn pad28(b: ByteArray) -> ByteArray {
+  bytearray.concat(b, bytearray.from_string(string_of(27)))
+}
+
+fn string_of(n: Int) -> String {
+  list.foldl(list.range(1, n), @"", fn(_, s) { string.concat(s, @"x") })
 }
 
 test create_fails_without_wallet() fail {
@@ -236,11 +318,38 @@ test fund_fails_with_short_fee() fail {
 /// Settings say 10%, but the validator caps the fee at 2%: paying the
 /// treasury 20 and the wallet 980 is accepted.
 test fund_caps_fee_at_200_bps() {
+  // 200 bps of the 1,080 to be repaid (3 x 360), whatever the settings say.
   run(
     open_datum(),
     Fund { lender: lender() },
-    fund_tx(1_000, 980, fee_out(20), funded()),
+    fund_tx(1_000, 979, fee_out(21), funded()),
   )
+}
+
+test fund_fee_cannot_be_skipped_by_understating_principal() fail {
+  // Stated principal 49 (fee 0 at 200 bps if it were the base), real loan
+  // 1,000 into the wallet, no treasury output: the fee is on the 1,080 owed.
+  let d = FacilityDatum { ..open_datum(), principal: 49 }
+  let t =
+    tx(
+      [
+        facility_input(d, 0),
+        wallet_input(0),
+        key_input(3, lender_pkh, ada(5_000_000) |> plus(loan(1_000))),
+      ],
+      [settings_input(params(False, 200))],
+      [
+        facility_output(
+          FacilityDatum { ..d, lender: Some(lender()), funded_at, status: Active },
+          0,
+        ),
+        wallet_output(1_000),
+      ],
+      assets.zero,
+      interval.between(funded_at - 100, funded_at),
+      [lender_pkh],
+    )
+  run(d, Fund { lender: lender() }, t)
 }
 
 test fund_fails_with_unbounded_upper() fail {
@@ -476,6 +585,18 @@ test foreclose_fails_when_lender_overtakes() fail {
 test foreclose_fails_when_closer_keeps_wallet_ada() fail {
   let refund = tagged_output(borrower_pkh, ada(1_000_000) |> plus(loan(280)))
   run(defaulted(), Foreclose, foreclose_tx(1_000, 720, refund))
+}
+
+test foreclose_fails_when_refund_carries_a_stake_credential() fail {
+  // The forecloser may not attach its own stake key to the borrower's refund.
+  let refund = tagged_output(borrower_pkh, ada(3_000_000) |> plus(loan(280)))
+  let staked =
+    Output {
+      ..refund,
+      address: address.from_verification_key(borrower_pkh)
+        |> address.with_delegation_key(stranger_pkh),
+    }
+  run(defaulted(), Foreclose, foreclose_tx(1_000, 720, staked))
 }
 
 test foreclose_fails_with_untagged_refund() fail {

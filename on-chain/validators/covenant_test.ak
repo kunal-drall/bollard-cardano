@@ -1,17 +1,19 @@
 //// Tests for the `covenant` (delegated spender) and `wallet_admin` scripts.
 
+use aiken/collection/list
 use aiken/interval
 use bollard/fixtures.{
   active_datum, ada, beacon, borrower_pkh, covenant_hash, facility_input,
   facility_output, facility_policy, facility_ref, funded_at, id, interval_ms,
-  key_input, key_output, loan, open_datum, payee_pkh, plus, stranger_pkh, tx,
-  wallet, wallet_address, wallet_input, wallet_nft, wallet_output, with_status,
+  key_input, key_output, loan, oref, open_datum,
+  payee_pkh, plus, stranger_pkh, tagged_output, tx, wallet, wallet_address,
+  wallet_datum, wallet_input, wallet_nft, wallet_output, with_status,
 }
 use bollard/types.{
   Cancel, Claim, Defaulted, FacilityDatum, Foreclose, Release, Repaid, Repay,
 }
 use cardano/address.{Script, VerificationKey}
-use cardano/assets
+use cardano/assets.{Assets}
 use cardano/certificate.{RegisterCredential, UnregisterCredential}
 use cardano/transaction.{InlineDatum, Input, Output, Spend, Transaction}
 use contracts_library/smart_wallet/types.{WalletDatum} as wallet_types
@@ -51,7 +53,7 @@ fn spend_tx(
     [wallet_input(1_000), payer()],
     [facility_input(d, 0)],
     [
-      key_output(to, ada(1_500_000) |> plus(loan(pay))),
+      tagged_output(to, ada(1_500_000) |> plus(loan(pay))),
       wallet_output(1_000 - pay),
       key_output(borrower_pkh, ada(3_300_000)),
     ],
@@ -79,7 +81,7 @@ test payer_change_cannot_carry_loan_money() fail {
   let t = Transaction {
     ..t,
     outputs: [
-      key_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+      tagged_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
       wallet_output(600),
       key_output(borrower_pkh, ada(3_300_000) |> plus(loan(100))),
     ],
@@ -97,7 +99,7 @@ test payer_takes_back_its_own_loan_asset() {
       key_input(5, borrower_pkh, ada(5_000_000) |> plus(loan(50))),
     ],
     outputs: [
-      key_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+      tagged_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
       wallet_output(700),
       key_output(borrower_pkh, ada(3_300_000) |> plus(loan(50))),
     ],
@@ -174,6 +176,223 @@ test repay_cannot_release_part_of_unclaimed() fail {
   run(repay_with_unclaimed(360, 1))
 }
 
+// A payment counts for this facility only when tagged with its id: untagged,
+// or tagged for another facility, it is not an approved payment.
+test untagged_payee_payment_not_approved() fail {
+  let t = spend_tx(active_datum(0), payee_pkh, 300, before_due)
+  let outputs =
+    [
+      key_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+      wallet_output(700),
+      key_output(borrower_pkh, ada(3_300_000)),
+    ]
+  run(Transaction { ..t, outputs })
+}
+
+test payee_payment_tagged_for_another_facility_not_approved() fail {
+  let t = spend_tx(active_datum(0), payee_pkh, 300, before_due)
+  let other: Data = id_b
+  let outputs =
+    [
+      Output {
+        ..key_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+        datum: InlineDatum(other),
+      },
+      wallet_output(700),
+      key_output(borrower_pkh, ada(3_300_000)),
+    ]
+  run(Transaction { ..t, outputs })
+}
+
+// Two active facilities of one borrower, sharing a payee, spent together.
+const id_b: ByteArray =
+  #"b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"
+
+const wallet_b_hash: ByteArray =
+  #"77777777777777777777777777777777777777777777777777777777"
+
+fn run_b(t: Transaction) -> Bool {
+  covenant.covenant.withdraw(
+    Script(wallet_b_hash),
+    id_b,
+    facility_policy,
+    id_b,
+    "",
+    Script(covenant_hash),
+    t,
+  )
+}
+
+fn wallet_b_input(amount: Int) -> Input {
+  Input {
+    output_reference: oref(7),
+    output: wallet_b_output(amount),
+  }
+}
+
+fn wallet_b_output(amount: Int) -> Output {
+  Output {
+    address: address.from_script(wallet_b_hash),
+    value: ada(3_000_000)
+      |> plus(assets.from_asset(wallet_b_hash, id_b, 1))
+      |> plus(loan(amount)),
+    datum: InlineDatum(wallet_datum()),
+    reference_script: None,
+  }
+}
+
+fn facility_b() -> Input {
+  let d = FacilityDatum { ..active_datum(0), wallet: wallet_b_hash }
+  Input {
+    output_reference: oref(8),
+    output: Output {
+      ..facility_output(d, 0),
+      value: ada(2_000_000) |> plus(assets.from_asset(facility_policy, id_b, 1)),
+    },
+  }
+}
+
+fn two_wallets(payee_outputs: List<Output>, to_borrower: Int) -> Transaction {
+  tx(
+    [wallet_input(1_000), wallet_b_input(1_000), payer()],
+    [facility_input(active_datum(0), 0), facility_b()],
+    list.concat(
+      payee_outputs,
+      [
+        wallet_output(700),
+        wallet_b_output(700),
+        key_output(borrower_pkh, ada(3_300_000) |> plus(loan(to_borrower))),
+      ],
+    ),
+    assets.zero,
+    interval.between(funded_at, before_due),
+    [borrower_pkh],
+  )
+}
+
+test two_facilities_each_paying_a_payee_ok() {
+  let tag_b: Data = id_b
+  let t =
+    two_wallets(
+      [
+        tagged_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+        Output {
+          ..key_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+          datum: InlineDatum(tag_b),
+        },
+      ],
+      0,
+    )
+  run(t) && run_b(t)
+}
+
+test two_facilities_cannot_count_one_payment_twice() fail {
+  // Each wallet loses 300; the payee gets 300 once; the borrower takes 300.
+  let t =
+    two_wallets(
+      [tagged_output(payee_pkh, ada(1_500_000) |> plus(loan(300)))],
+      300,
+    )
+  run(t) && run_b(t)
+}
+
+// Behind on instalments, the wallet may still repay, one instalment per
+// transaction, but pay nothing else.
+fn overdue_repay(extra_payee: Int) -> Transaction {
+  // Two instalments are due: the second due date is already past.
+  let now = funded_at + 2 * interval_ms + 1_000
+  tx(
+    [facility_input(active_datum(0), 0), wallet_input(1_000), payer()],
+    [],
+    [
+      facility_output(active_datum(1), 360),
+      wallet_output(1_000 - 360 - extra_payee),
+      tagged_output(payee_pkh, ada(1_500_000) |> plus(loan(extra_payee))),
+      key_output(borrower_pkh, ada(3_300_000)),
+    ],
+    assets.zero,
+    interval.between(now, now + 60_000),
+    [borrower_pkh],
+  )
+}
+
+// A repayment alone needs no reserve: it only moves money to the lender.
+fn wallet_repay(paid_after: Int, wallet_left: Int) -> Transaction {
+  tx(
+    [
+      facility_input(active_datum(0), 0),
+      wallet_input(wallet_left + 360),
+      payer(),
+    ],
+    [],
+    [
+      facility_output(active_datum(paid_after), 360),
+      wallet_output(wallet_left),
+      key_output(borrower_pkh, ada(3_300_000)),
+    ],
+    assets.zero,
+    interval.between(funded_at, before_due),
+    [borrower_pkh],
+  )
+}
+
+test wallet_repay_needs_no_reserve() {
+  run(wallet_repay(1, 100))
+}
+
+// Money moved into the facility without recording an instalment is not a
+// repayment, so the reserve still applies.
+test money_into_facility_without_repaying_keeps_reserve() fail {
+  run(wallet_repay(0, 100))
+}
+
+test overdue_wallet_can_catch_up() {
+  run(overdue_repay(0))
+}
+
+test overdue_wallet_cannot_pay_a_payee() fail {
+  run(overdue_repay(100))
+}
+
+// Deposits: the covenant is also the wallet's depositor, so only ADA and the
+// loan asset can be pushed into it. Junk tokens would make the wallet's own
+// spend check outgrow the execution budget.
+fn deposit_tx(d: FacilityDatum, added: Assets) -> Transaction {
+  let deposit: Data = wallet_types.Deposit { out_ix: 0 }
+  let before = wallet_output(1_000)
+  let t =
+    tx(
+      [wallet_input(1_000), payer()],
+      [facility_input(d, 0)],
+      [
+        Output { ..before, value: assets.merge(before.value, added) },
+        key_output(borrower_pkh, ada(3_000_000)),
+      ],
+      assets.zero,
+      // Inside the window where a spend would also pass, so only the deposit
+      // rule can refuse it.
+      interval.between(funded_at, before_due),
+      [],
+    )
+  Transaction { ..t, redeemers: [Pair(Spend(oref(2)), deposit)] }
+}
+
+test deposit_of_loan_asset_ok() {
+  run(deposit_tx(active_datum(0), loan(500)))
+}
+
+test deposit_of_ada_ok() {
+  run(deposit_tx(active_datum(0), ada(10_000_000)))
+}
+
+test deposit_of_other_tokens_fails() fail {
+  run(deposit_tx(active_datum(0), assets.from_asset(#"7070", #"6a756e6b", 1)))
+}
+
+test deposit_of_tokens_into_ada_loan_fails() fail {
+  run(deposit_tx(ada_loan(), loan(500)))
+}
+
 // Same for a payee's own funds spent alongside: they are not an allowance.
 test payee_input_is_not_an_allowance() fail {
   let t = tx(
@@ -184,7 +403,7 @@ test payee_input_is_not_an_allowance() fail {
     ],
     [facility_input(active_datum(0), 0)],
     [
-      key_output(payee_pkh, ada(2_000_000) |> plus(loan(100))),
+      tagged_output(payee_pkh, ada(2_000_000) |> plus(loan(100))),
       wallet_output(900),
       key_output(borrower_pkh, ada(3_300_000) |> plus(loan(100))),
     ],
@@ -279,7 +498,7 @@ test covenant_data_cannot_change() fail {
   let t = Transaction {
     ..t,
     outputs: [
-      key_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
+      tagged_output(payee_pkh, ada(1_500_000) |> plus(loan(300))),
       tampered,
       key_output(borrower_pkh, ada(3_300_000)),
     ],
@@ -318,7 +537,7 @@ fn ada_spend(change: Int) -> Transaction {
     fee: 200_000,
     inputs: [wallet_input(0), payer()],
     outputs: [
-      key_output(payee_pkh, ada(1_500_000)),
+      tagged_output(payee_pkh, ada(1_500_000)),
       wallet_output(0),
       key_output(borrower_pkh, ada(change)),
     ],
@@ -327,6 +546,26 @@ fn ada_spend(change: Int) -> Transaction {
 
 test ada_loan_payer_pays_fee_ok() {
   run(ada_spend(4_800_000))
+}
+
+// ADA pushed into the covenant's own reward account (a pool deposit refund,
+// say) may leave as the payer's change: the wallet cannot gain value on a
+// spend, so it could not stay there.
+fn with_rewards(t: Transaction, amount: Int) -> Transaction {
+  Transaction { ..t, withdrawals: [Pair(Script(covenant_hash), amount)] }
+}
+
+test ada_loan_pushed_rewards_leave_as_change() {
+  run(with_rewards(ada_spend(4_800_000 + 500_000_000), 500_000_000))
+}
+
+test ada_loan_rewards_allow_no_more_than_withdrawn() fail {
+  run(with_rewards(ada_spend(4_800_000 + 500_000_001), 500_000_000))
+}
+
+test ada_loan_other_withdrawals_are_no_allowance() fail {
+  let t = ada_spend(4_800_000 + 500_000_000)
+  run(Transaction { ..t, withdrawals: [Pair(Script(stranger_pkh), 500_000_000)] })
 }
 
 test ada_loan_wallet_cannot_subsidise_payer() fail {

@@ -98,5 +98,13 @@ pub type Params {
 /// Hard ceiling on the origination fee, whatever the settings say.
 pub const max_fee_bps = 200
 
+/// Most instalments a facility may have (weekly for about 19 years).
+pub const max_installments = 1_000
+
+/// Largest facility datum, serialised. Keeps every facility transaction,
+/// foreclosure included, far inside the transaction size limit, whatever the
+/// terms (it bounds the payee list and the size of every number).
+pub const max_datum_bytes = 2_048
+
 /// Minimum lovelace a facility UTxO keeps when the lender claims ADA.
 pub const min_facility_lovelace = 2_000_000

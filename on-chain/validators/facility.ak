@@ -2,13 +2,15 @@
 //// See `spec/bollard.md` §5. One script for every facility; each facility is
 //// a UTxO at this script's address, authenticated by its one-shot beacon.
 
+use aiken/cbor
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/math
+use aiken/primitive/bytearray
 use bollard/types.{
   Active, Burn, Cancel, Claim, Create, Defaulted, FacilityDatum, FacilityMint,
   FacilitySpend, Finish, Foreclose, Fund, MarkDefault, Open, Release, Repaid,
-  Repay, max_fee_bps, min_facility_lovelace,
+  Repay, max_datum_bytes, max_fee_bps, max_installments, min_facility_lovelace,
 }
 use bollard/utils.{
   due, facility_datum, facility_id, find_beacon_output, find_wallet_input,
@@ -16,7 +18,7 @@ use bollard/utils.{
   only_expected_assets, outstanding, read_params, tagged_output_to,
   wallet_burned,
 }
-use cardano/address.{Address, Credential, Script}
+use cardano/address.{Address, Credential, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction,
@@ -59,7 +61,10 @@ validator facility(settings_policy: PolicyId, settings_token_name: AssetName) {
         expect Open = d.status
         let params = read_params(tx, settings_policy, settings_token_name)
         let fee_bps = math.max(0, math.min(params.fee_bps, max_fee_bps))
-        let fee = d.principal * fee_bps / 10_000
+        // On the amount the facility makes the borrower repay: that is what
+        // the lender can claim, so unlike the stated principal it cannot be
+        // understated to skip the fee.
+        let fee = d.installments * d.installment * fee_bps / 10_000
         let funded_at = finite_upper(tx)
         expect Some(wallet_in) = find_wallet_input(tx.inputs, d.wallet, id)
         expect Some(wallet_out) = find_wallet_output(tx.outputs, d.wallet, id)
@@ -133,8 +138,13 @@ validator facility(settings_policy: PolicyId, settings_token_name: AssetName) {
           nd == FacilityDatum { ..d, wallet_closed: True },
           loan_of(out.value, d) >= loan_of(own_value, d) + taken,
           assets.lovelace_of(out.value) >= assets.lovelace_of(own_value),
+          // To the borrower's key with no stake part, so the forecloser
+          // cannot attach its own stake credential to the refund.
           when tagged_output_to(tx.outputs, d.borrower, id) is {
-            Some(refund) -> returns_all(refund.value, rest)
+            Some(refund) -> and {
+                refund.address.stake_credential == None,
+                returns_all(refund.value, rest),
+              }
             None -> False
           },
         }
@@ -206,9 +216,15 @@ fn validate_open(
   expect Some(_) = transaction.find_input(tx.inputs, seed)
   expect Some(out) = find_beacon_output(tx.outputs, policy, id)
   let d = facility_datum(out)
+  expect Some(wallet_out) = find_wallet_output(tx.outputs, d.wallet, id)
   and {
     !params.paused,
-    // Whoever is named as borrower agrees to it.
+    // The borrower is a key, and agrees to it. (A script borrower could be
+    // unable to spend a foreclosure refund sent to its address.)
+    when d.borrower is {
+      VerificationKey(_) -> True
+      _ -> False
+    },
     is_authorized(d.borrower, tx.extra_signatories, tx.withdrawals),
     dict.to_pairs(assets.tokens(tx.mint, policy)) == [Pair(id, 1)],
     out.address.payment_credential == Script(policy),
@@ -222,14 +238,18 @@ fn validate_open(
     d.principal > 0,
     d.installment > 0,
     d.installments > 0,
+    d.installments <= max_installments,
     d.interval_ms > 0,
     d.installments * d.installment >= d.principal,
     d.grace_ms >= params.min_grace_ms,
     d.payees != [],
+    // Paying the borrower would make the covenant pointless.
+    !list.has(d.payees, d.borrower),
+    bytearray.length(cbor.serialise(d)) <= max_datum_bytes,
     // The borrower's smart wallet is created in this same transaction, its
-    // NFT named after the facility.
+    // NFT named after the facility, holding nothing but ADA and that NFT.
     assets.quantity_of(tx.mint, d.wallet, id) == 1,
-    find_wallet_output(tx.outputs, d.wallet, id) != None,
+    assets.without_lovelace(wallet_out.value) == assets.from_asset(d.wallet, id, 1),
   }
 }
 

@@ -132,6 +132,12 @@ export function facilityScripts(
     walletUnit: walletHash + id,
     covenant,
     covenantHash,
-    walletDatum: { spenders: [{ scriptHash: covenantHash, data: 0 }], depositors: [] },
+    // The covenant is the wallet's only spender and only depositor: it runs on
+    // every spend (the loan terms) and every deposit (only ADA and the loan
+    // asset may enter).
+    walletDatum: {
+      spenders: [{ scriptHash: covenantHash, data: 0 }],
+      depositors: [{ scriptHash: covenantHash, data: 0 }],
+    },
   };
 }

@@ -242,9 +242,23 @@ export function protocolParamsFromJson(j: PlutusJson, networkId: number): Protoc
 /** Same arithmetic as the validator. */
 export const MAX_FEE_BPS = 200;
 
-export function originationFee(principal: bigint, feeBps: number): bigint {
+/** The most instalments a facility may have (the facility validator's cap). */
+export const MAX_INSTALLMENTS = 1_000n;
+
+/** The largest facility datum, in bytes (the facility validator's cap). */
+export const MAX_DATUM_BYTES = 2_048;
+
+/**
+ * The protocol fee a lender's funding pays: basis points of what the facility
+ * makes the borrower repay (instalments × instalment). The facility charges it
+ * on that amount, not the stated principal, which could be understated.
+ */
+export function originationFee(
+  terms: { installment: bigint; installments: bigint },
+  feeBps: number,
+): bigint {
   const bps = BigInt(Math.max(0, Math.min(feeBps, MAX_FEE_BPS)));
-  return (principal * bps) / 10_000n;
+  return (terms.installments * terms.installment * bps) / 10_000n;
 }
 
 /** Due date (POSIX ms) of instalment `k`, 1-based. */

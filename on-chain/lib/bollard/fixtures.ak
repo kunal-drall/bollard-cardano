@@ -204,7 +204,10 @@ pub fn facility_input(d: FacilityDatum, loan_amount: Int) -> Input {
 
 pub fn wallet_datum() -> WalletDatum {
   let zero: Data = 0
-  WalletDatum { spenders: [Pair(covenant_hash, zero)], depositors: [] }
+  WalletDatum {
+    spenders: [Pair(covenant_hash, zero)],
+    depositors: [Pair(covenant_hash, zero)],
+  }
 }
 
 pub fn wallet_output(loan_amount: Int) -> Output {

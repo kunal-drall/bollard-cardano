@@ -5,9 +5,9 @@
 // path against a real node.
 
 import { walletDepositParts, withdrawalScriptAddress } from "@contracts-library/meshjs";
-import { type Asset, DEFAULT_PROTOCOL_PARAMETERS, deserializeAddress, MeshWallet, TxBuilder } from "@meshsdk/core";
+import { type Asset, DEFAULT_PROTOCOL_PARAMETERS, deserializeAddress, MeshWallet, referenceInput, TxBuilder } from "@meshsdk/core";
 import { beforeAll, describe, expect, it } from "vitest";
-import { Bollard, type Facility, type FacilityTerms, tooLarge } from "./bollard.js";
+import { Bollard, type Facility, type FacilityTerms } from "./bollard.js";
 import { dueAt } from "./codec.js";
 import { getBundledCode, hasBundledBlueprint } from "./contract.js";
 import { facilityScripts } from "./scripts.js";
@@ -169,28 +169,34 @@ const reload = (f: Facility, who: Party = lender) => who.bollard.getFacility(f.i
     f = await reload(f);
     expect(f.datum.status).toBe("defaulted");
 
-    // Deposits into the wallet are open to anyone, and a frozen wallet can't
-    // send tokens back out, so a griefer can stuff it before foreclosure.
-    // They must not price foreclosure out of the transaction limits.
-    // Six policies of 256 one-byte names: about 4.6 KB, near the 5 KB value
-    // limit, the most a single output can hold.
-    const junk = Array.from({ length: 6 * 256 - 40 }, (_, i) => ({
-      unit: (70 + Math.floor(i / 256)).toString().repeat(28) + (i % 256).toString(16).padStart(2, "0"),
+    // Anyone may deposit into the wallet, but the covenant is its depositor:
+    // only ADA and the loan asset may enter. Junk tokens would otherwise make
+    // the wallet's own spend check outgrow the execution budget (about 100
+    // tokens) and freeze it, or price foreclosure out of the limits.
+    const junk = Array.from({ length: 100 }, (_, i) => ({
+      unit: "70".repeat(28) + i.toString(16).padStart(2, "0"),
       quantity: "1",
     }));
-    emu.fund(stranger.address, [ada(80), ...junk]);
-    const stuffing = await new TxBuilder({ network: emu.network, provider: emu }).build(
-      [
-        walletDepositParts({
-          script: f.scripts.wallet,
-          walletUtxo: await stranger.bollard.walletUtxo(f),
-          datum: f.scripts.walletDatum,
-          deposit: [ada(40), ...junk],
-        }),
-      ],
-      { payer: stranger.wallet },
-    );
-    await emu.send(stuffing);
+    emu.fund(stranger.address, [ada(80), usd(7), ...junk]);
+    const deposit = async (assets: Asset[]) =>
+      new TxBuilder({ network: emu.network, provider: emu }).build(
+        [
+          walletDepositParts({
+            script: f.scripts.wallet,
+            walletUtxo: await stranger.bollard.walletUtxo(f),
+            datum: f.scripts.walletDatum,
+            deposit: assets,
+            depositorScripts: [f.scripts.covenant],
+          }),
+          // The covenant reads the facility's terms.
+          referenceInput({ utxo: f.utxo }),
+        ],
+        { payer: stranger.wallet },
+      );
+    await expect(deposit([ada(40), ...junk])).rejects.toThrow(/withdrawal: script evaluation failed/);
+    await expect(deposit([ada(40), junk[0]!])).rejects.toThrow(/withdrawal: script evaluation failed/);
+    await emu.send(await deposit([ada(40), usd(7)]));
+    expect(await lender.bollard.walletBalance(f)).toBe(442n);
     // So can a balance pushed into the scripts' reward accounts (a stake
     // pool's deposit refund lands wherever its owner says): the accounts can
     // only be unregistered empty, so foreclosure withdraws it.
@@ -198,29 +204,34 @@ const reload = (f: Facility, who: Party = lender) => who.bollard.getFacility(f.i
     emu.rewards.set(withdrawalScriptAddress(f.scripts.admin, 0), 500_000_000n);
 
     // Anyone can foreclose: the lender's share goes to the facility, the
-    // rest (the wallet's ADA and every deposited token) back to the borrower.
-    // Every deposited token goes back in the refund output, which leaves no
-    // room to carry the wallet's scripts inline: the forecloser publishes them
-    // as reference scripts first (the ADA stays theirs).
-    const inline = await stranger.bollard.foreclose(f).catch((e: unknown) => e);
-    expect(tooLarge(inline)).toBe(true);
+    // rest (the wallet's ADA) back to the borrower. It fits with the wallet's
+    // scripts inline; a forecloser may also publish them as reference scripts
+    // first (the ADA stays theirs) to keep the transaction small.
+    const inline = await stranger.bollard.foreclose(f);
+    expect(inline.tx.length / 2).toBeLessThanOrEqual(DEFAULT_PROTOCOL_PARAMETERS.maxTxSize);
     const scripts = await stranger.bollard.publishWalletScripts(f);
     await emu.send(scripts.built);
     const foreclosure = await stranger.bollard.foreclose(f, scripts.refs);
+    expect(foreclosure.tx.length).toBeLessThan(inline.tx.length);
     expect(foreclosure.exUnits.mem).toBeLessThanOrEqual(BigInt(DEFAULT_PROTOCOL_PARAMETERS.maxTxExMem));
     expect(foreclosure.exUnits.steps).toBeLessThanOrEqual(BigInt(DEFAULT_PROTOCOL_PARAMETERS.maxTxExSteps));
-    expect(foreclosure.tx.length / 2).toBeLessThanOrEqual(DEFAULT_PROTOCOL_PARAMETERS.maxTxSize);
-    await emu.send(foreclosure);
+    const hash = await emu.send(foreclosure);
     emu.rewards.clear();
-    const refund = emu.all().find((u) => u.output.amount.some((a) => a.unit === junk.at(-1)!.unit));
-    expect(deserializeAddress(refund!.output.address).pubKeyHash).toBe(borrower.keyHash);
+    // The refund goes to the borrower's key, with no stake credential (one
+    // the borrower named could be anyone's).
+    const refund = emu.all().find(
+      (u) => u.input.txHash === hash && deserializeAddress(u.output.address).pubKeyHash === borrower.keyHash,
+    );
+    expect(deserializeAddress(refund!.output.address).stakeCredentialHash).toBe("");
+    expect(BigInt(refund!.output.amount.find((a) => a.unit === "lovelace")!.quantity)).toBeGreaterThan(40_000_000n);
     f = await reload(f);
     expect(f.datum.walletClosed).toBe(true);
-    expect(await balance(lender.bollard.facilityAddress)).toBeGreaterThanOrEqual(360n + 435n);
+    // All 442 left in the wallet goes to the lender, who is owed 720.
+    expect(await balance(lender.bollard.facilityAddress)).toBeGreaterThanOrEqual(360n + 442n);
 
     const before = await balance(lender.address);
     await emu.send(await lender.bollard.finish(f));
-    expect(await balance(lender.address)).toBe(before + 360n + 435n);
+    expect(await balance(lender.address)).toBe(before + 360n + 442n);
     expect((await lender.bollard.listFacilities()).some((x) => x.id === f.id)).toBe(false);
   }, 300_000);
 
@@ -256,6 +267,45 @@ const reload = (f: Facility, who: Party = lender) => who.bollard.getFacility(f.i
     f = await reload(f);
     await expect(emu.send(await stranger.bollard.finish(f))).rejects.toThrow(/signature|sign/i);
     await emu.send(await lender.bollard.finish(f));
+  }, 300_000);
+
+  it("lets a borrower behind on an ADA loan catch up from the wallet", async () => {
+    let f = await openFacility(
+      terms({
+        loanPolicy: "",
+        loanName: "",
+        principal: 100_000_000n,
+        installment: 40_000_000n,
+        // Grace longer than an interval: two instalments can fall due
+        // before the first one defaults.
+        graceMs: 150_000n,
+      }),
+    );
+    await emu.send(await lender.bollard.fund(f));
+    f = await reload(f);
+
+    // A balance pushed into the covenant's reward account is withdrawn with
+    // the payment and goes to the payer's change (the wallet cannot grow on
+    // a spend).
+    emu.rewards.set(withdrawalScriptAddress(f.scripts.covenant, 0), 500_000_000n);
+    const before = await balance(borrower.address, "lovelace");
+    await emu.send(await borrower.bollard.spend(f, [{ address: payee.address, amount: 5_000_000n }]));
+    emu.rewards.clear();
+    expect(await balance(borrower.address, "lovelace")).toBeGreaterThan(before + 499_000_000n);
+    f = await reload(f);
+
+    // Two instalments due: nothing but repayment may leave the wallet...
+    emu.advance(Number(dueAt(f.datum, 2n)) - emu.now + 1_000);
+    await expect(
+      borrower.bollard.spend(f, [{ address: payee.address, amount: 1_000_000n }]),
+    ).rejects.toThrow(/instalment is due/);
+    // ...and the wallet can repay both, one per transaction.
+    await emu.send(await borrower.bollard.repay(f, "wallet"));
+    f = await reload(f);
+    await emu.send(await borrower.bollard.repay(f, "wallet"));
+    f = await reload(f);
+    expect(f.datum.paid).toBe(2n);
+    expect(f.datum.status).toBe("active");
   }, 300_000);
 
   it("opens even when someone registered the covenant first", async () => {
@@ -305,6 +355,32 @@ const reload = (f: Facility, who: Party = lender) => who.bollard.getFacility(f.i
     const opened = await client.open({ seed: prepared.seed, walletConfig: cfg.ref.policyId, terms: terms() });
     await emu.send(opened.built);
     expect((await client.getFacility(opened.id)).datum.status).toBe("open");
+  }, 300_000);
+
+  it("refuses terms the facility would reject, and flags self-paying payees", async () => {
+    const prepared = await borrower.bollard.prepare();
+    await emu.send(prepared.built!);
+    const open = (over: Partial<FacilityTerms>) =>
+      borrower.bollard.open({ seed: prepared.seed, walletConfig, terms: terms(over) });
+    await expect(open({ installments: 1_001n })).rejects.toThrow(/between 1 and 1000/);
+    await expect(open({ payees: [{ kind: "key", hash: borrower.keyHash }] })).rejects.toThrow(/own payees/);
+    const many = Array.from({ length: 80 }, (_, i) => ({ kind: "key" as const, hash: i.toString(16).padStart(56, "0") }));
+    await expect(open({ payees: many })).rejects.toThrow(/Too many payees/);
+
+    // The facility allows a payee that signs for the wallet (it only knows
+    // the borrower), so the lender's checks flag it and fund refuses.
+    const signer = { kind: "key" as const, hash: borrower.keyHash };
+    const opened = await borrower.bollard.open({
+      seed: prepared.seed,
+      walletConfig,
+      terms: terms({ payees: [{ kind: "key", hash: payee.keyHash }] }),
+    });
+    await emu.send(opened.built);
+    const f = await borrower.bollard.getFacility(opened.id);
+    const flagged = { ...f, datum: { ...f.datum, payees: [...f.datum.payees, signer] } };
+    const failed = (await lender.bollard.verify(flagged)).filter((c) => !c.ok).map((c) => c.name);
+    expect(failed).toEqual(["No payee is the borrower or one of its signers"]);
+    await expect(lender.bollard.fund(flagged)).rejects.toThrow(/Not funding: No payee/);
   }, 300_000);
 
   it("lets only the borrower cancel an unfunded facility", async () => {

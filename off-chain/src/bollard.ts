@@ -36,7 +36,7 @@ import {
   walletBurnRedeemer,
   walletCloseRedeemer,
   walletDatumToData,
-  walletDepositParts,
+  walletDepositRedeemer,
   walletMintRedeemer,
   walletSpendRedeemer,
   withdrawalScriptAddress,
@@ -51,6 +51,8 @@ import {
   FacilityMint,
   FacilitySpend,
   loanUnit,
+  MAX_DATUM_BYTES,
+  MAX_INSTALLMENTS,
   originationFee,
   type OutRef,
   outstanding,
@@ -332,17 +334,18 @@ export class Bollard {
       );
       walletOk = JSON.stringify(raw, bigintSafe) === JSON.stringify(expected, bigintSafe);
       walletDetail = walletOk
-        ? `the covenant ${s.covenantHash} is its only spender; no depositor scripts`
-        : "the wallet's datum is not exactly [covenant]";
+        ? `the covenant ${s.covenantHash} is its only spender and only depositor`
+        : "the wallet's datum does not name exactly the covenant as spender and depositor";
     } catch (e) {
       walletDetail = (e as Error).message;
     }
-    add("Covenant is the wallet's only delegated spender", walletOk, walletDetail);
+    add("Covenant guards every spend and deposit", walletOk, walletDetail);
+    let members: string[] = [];
     try {
       const cfg = await this.walletConfigUtxo(d.walletConfig);
       const json = deserializeDatum<PlutusJson>(cfg.output.plutusData!);
       const current = json.fields?.[0];
-      const members = (current?.fields?.[0]?.list ?? []).map((m) => m.bytes);
+      members = (current?.fields?.[0]?.list ?? []).flatMap((m) => (m.bytes ? [m.bytes] : []));
       const threshold = Number(current?.fields?.[1]?.int ?? 0);
       add(
         "Wallet config found",
@@ -362,6 +365,18 @@ export class Bollard {
       "Payees",
       d.payees.length > 0,
       d.payees.map((p) => `${p.kind}:${p.hash}`).join(", "),
+    );
+    // A payee that is the borrower, or one of the keys that sign for the
+    // wallet, would let the borrower pay itself. The facility refuses the
+    // borrower; the wallet config's members only the lender can check.
+    const own = new Set([d.borrower.hash, ...members]);
+    const selfPaid = d.payees.filter((p) => p.kind === "key" && own.has(p.hash));
+    add(
+      "No payee is the borrower or one of its signers",
+      selfPaid.length === 0,
+      selfPaid.length === 0
+        ? "none of the payees signs for this wallet"
+        : `signs for the wallet: ${selfPaid.map((p) => p.hash).join(", ")}`,
     );
     return checks;
   }
@@ -490,11 +505,9 @@ export class Bollard {
       this.walletConfigUtxo(f.datum.walletConfig),
       this.rewardBalance(f.scripts.covenant),
     ]);
-    // Rewards withdrawn alongside an ADA loan stay in the wallet: the
-    // covenant would count them as loan money leaving it.
-    if (rewards > 0n && loanUnit(f.datum) === "lovelace") {
-      walletKeeps = adjust(walletKeeps, "lovelace", rewards);
-    }
+    // Rewards withdrawn here (pushed into the covenant's account by someone
+    // else) go to the payer's change: the wallet may not gain value on a
+    // spend, and for an ADA loan the covenant counts them as brought in.
     return [
       this.memberGuards(signers),
       this.withdrawFrom(f.scripts.covenant, rewards),
@@ -547,9 +560,36 @@ export class Bollard {
     ];
   }
 
-  private paymentOutput(unit: string, p: Payment): PartEntry {
+  /**
+   * Parts that deposit into the wallet. The covenant is its depositor and
+   * checks that only ADA and the loan asset enter; it is invoked for its
+   * exact reward balance (the library's deposit invokes it for 0, which the
+   * ledger refuses once someone has pushed rewards into its account).
+   */
+  private async walletDeposit(f: Facility, walletUtxo: UTxO, deposit: Asset[]): Promise<PartEntry[]> {
+    let value = walletUtxo.output.amount;
+    for (const a of deposit) value = adjust(value, a.unit, BigInt(a.quantity));
+    return [
+      await this.invokeScript(f.scripts.covenant),
+      spend.plutus({
+        utxo: walletUtxo,
+        script: f.scripts.wallet,
+        redeemer: { data: (tx) => walletDepositRedeemer(tx.output(WALLET_OUTPUT)) },
+      }),
+      output({
+        label: WALLET_OUTPUT,
+        address: f.scripts.walletAddress,
+        value,
+        datum: { type: "inline", data: walletDatumToData(f.scripts.walletDatum) },
+      }),
+    ];
+  }
+
+  /** A payment to a payee, tagged with the facility id so it counts once. */
+  private paymentOutput(f: Facility, unit: string, p: Payment): PartEntry {
     return output({
       address: p.address,
+      datum: { type: "inline", data: f.id },
       value:
         unit === "lovelace"
           ? [{ unit, quantity: p.amount.toString() }]
@@ -699,6 +739,16 @@ export class Bollard {
       status: "open",
       walletClosed: false,
     };
+    // What the facility refuses, refused here with a clearer message.
+    if (t.installments < 1n || t.installments > MAX_INSTALLMENTS) {
+      throw new Error(`A facility has between 1 and ${MAX_INSTALLMENTS} instalments`);
+    }
+    if (t.payees.some((p) => p.kind === datum.borrower.kind && p.hash === datum.borrower.hash)) {
+      throw new Error("The borrower cannot be one of its own payees");
+    }
+    if (serializeData(facilityDatumToData(datum), "Mesh").length / 2 > MAX_DATUM_BYTES) {
+      throw new Error(`Too many payees: the facility's terms must fit in ${MAX_DATUM_BYTES} bytes`);
+    }
     const [seedUtxo, { utxo: protocolUtxo }] = await Promise.all([
       this.findUtxo(input.seed),
       this.protocolState(),
@@ -739,7 +789,10 @@ export class Bollard {
       this.now(),
     ]);
     if (params.paused) throw new Error("The protocol is paused");
-    const fee = originationFee(d.principal, params.feeBps);
+    // The checks a lender should see pass, run again on fresh data.
+    const failed = (await this.verify(f)).filter((c) => !c.ok);
+    if (failed.length > 0) throw new Error(`Not funding: ${failed.map((c) => c.name).join("; ")}`);
+    const fee = originationFee(d, params.feeBps);
     const bound = this.upperBound(until ?? now + Math.min(FUND_TTL_MS, this.ttlMs));
     const next: FacilityDatum = {
       ...d,
@@ -755,12 +808,7 @@ export class Bollard {
         redeemer: { data: FacilitySpend.fund(me.credential) },
       }),
       output({ address: this.facilityAddress, value: f.utxo.output.amount, datum: inline(next) }),
-      walletDepositParts({
-        script: f.scripts.wallet,
-        walletUtxo,
-        datum: f.scripts.walletDatum,
-        deposit: [{ unit, quantity: (d.principal - fee).toString() }],
-      }),
+      await this.walletDeposit(f, walletUtxo, [{ unit, quantity: (d.principal - fee).toString() }]),
       referenceInput({ utxo: protocolUtxo }),
     ];
     if (fee > 0n) {
@@ -797,7 +845,7 @@ export class Bollard {
     return this.build([
       await this.walletSpend(f, walletUtxo, signers ?? [me.keyHash], keeps, until),
       referenceInput({ utxo: f.utxo }),
-      payments.map((p) => this.paymentOutput(unit, p)),
+      payments.map((p) => this.paymentOutput(f, unit, p)),
     ]);
   }
 
@@ -825,10 +873,10 @@ export class Bollard {
     ];
     if (from === "wallet") {
       const [walletUtxo, now, me] = await Promise.all([this.walletUtxo(f), this.now(), this.me()]);
-      let until = now + this.ttlMs;
-      if (next.status === "active") until = Math.min(until, Number(dueAt(next, paid + 1n)) - 1);
+      // The covenant allows a repayment alone at any time, with no reserve:
+      // it only moves money to the lender.
       const keeps = adjust(walletUtxo.output.amount, unit, -d.installment);
-      parts.push(await this.walletSpend(f, walletUtxo, signers ?? [me.keyHash], keeps, until));
+      parts.push(await this.walletSpend(f, walletUtxo, signers ?? [me.keyHash], keeps, now + this.ttlMs));
     }
     return this.build(parts);
   }
