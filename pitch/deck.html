@@ -254,28 +254,28 @@
 
 <!-- 8. Unit economics -->
 <section class="slide">
-  <h2>Each facility costs about 8 ADA to run on chain.</h2>
+  <h2>Each facility costs about 9 ADA to run on chain.</h2>
   <div class="cols" style="grid-template-columns: 1.15fr 1fr; gap: 72px; margin-top: 40px;">
     <table>
       <thead><tr><th>Transaction (measured)</th><th class="num">Fee, ADA</th></tr></thead>
       <tbody>
-        <tr><td>Prepare and open</td><td class="num">1.07</td></tr>
-        <tr><td>Fund</td><td class="num">0.67</td></tr>
-        <tr><td>Pay a supplier (×3)</td><td class="num">2.11</td></tr>
-        <tr><td>Repay an instalment (×3)</td><td class="num">1.01</td></tr>
-        <tr><td>Collect, release, finish</td><td class="num">1.48</td></tr>
+        <tr><td>Prepare and open</td><td class="num">1.16</td></tr>
+        <tr><td>Fund</td><td class="num">0.97</td></tr>
+        <tr><td>Pay a supplier (×3)</td><td class="num">2.39</td></tr>
+        <tr><td>Repay an instalment (×3)</td><td class="num">1.02</td></tr>
+        <tr><td>Collect, release, finish</td><td class="num">1.56</td></tr>
         <tr><td>Admin registration deposit (kept)</td><td class="num">2.00</td></tr>
-        <tr class="total"><td>Per facility, both parties</td><td class="num">8.3</td></tr>
+        <tr class="total"><td>Per facility, both parties</td><td class="num">9.1</td></tr>
       </tbody>
     </table>
     <div>
-      <div class="big hivis">≈$1.25</div>
+      <div class="big hivis">≈$1.35</div>
       <p style="margin-top: 14px;">of chain cost per facility at about $0.15 per ADA, paid by the borrower and lender in their own transactions. The protocol carries none of it.</p>
       <div class="big" style="margin-top: 44px;">$50</div>
-      <p style="margin-top: 14px;">protocol revenue on a $5,000 facility at a 1% origination fee, taken in the funding transaction. Hosting and indexer costs per facility are cents.</p>
+      <p style="margin-top: 14px;">protocol revenue on a facility repaying $5,000 at a 1% origination fee, taken in the funding transaction. Hosting and indexer costs per facility are cents.</p>
     </div>
   </div>
-  <p class="assume">Fees measured by building each transaction with the Bollard client and evaluating the real scripts, at Cardano's current fee parameters (the same on mainnet and preprod), December 2026. Defaulted and cancelled facilities cost about the same. ADA near $0.14–$0.15 in late November 2026 (24/7 Wall St., 30 November 2026). The fee is a protocol parameter, capped at 2% in the validator; the preprod deployment uses 0.5%.</p>
+  <p class="assume">Fees measured by building each transaction with the Bollard client and evaluating the real scripts, at Cardano's current fee parameters (the same on mainnet and preprod), December 2026. Defaulted and cancelled facilities cost about the same. ADA near $0.14–$0.15 in late November 2026 (24/7 Wall St., 30 November 2026). The fee is a protocol parameter, charged on what the borrower repays and capped at 2% in the validator; the preprod deployment uses 0.5%.</p>
   <div class="foot"><span>Bollard</span><span>Unit economics</span></div>
 </section>
 
@@ -329,7 +329,8 @@
         <li>TypeScript client and CLI for every transaction</li>
         <li>Web app with CIP-30 wallets: <span class="mono">just frontend</span></li>
         <li>Unit, emulated-lifecycle and devnet tests: <span class="mono">just test</span></li>
-        <li>Specification and a threat model of 20 attacks</li>
+        <li>Specification and a threat model of 23 attacks</li>
+        <li>Hosted at <span class="mono">bollard.credit</span></li>
       </ul>
     </div>
     <div class="rule-top">
@@ -346,7 +347,7 @@
   <div class="rule-top" style="margin-top: auto;">
     <h3>Try it</h3>
     <p class="mono" style="margin-top: 12px; font-size: 24px;">just build &nbsp;&nbsp; just test &nbsp;&nbsp; just frontend</p>
-    <p class="muted" style="margin-top: 8px; font-size: 20px;">The app runs against preprod with your own Blockfrost or Koios key. The README lists the deployed scripts.</p>
+    <p class="muted" style="margin-top: 8px; font-size: 20px;">Or open bollard.credit. Run locally, the app uses your own Blockfrost or Koios key for preprod. The README lists the deployed scripts.</p>
   </div>
   <div class="foot"><span>Team: @kunal-drall</span><span>github.com/kunal-drall/bollard-cardano</span></div>
 </section>

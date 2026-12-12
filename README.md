@@ -33,14 +33,16 @@ It is built for the alwaystrue Cardano DevX Hackathon on IOG's
 2. **Fund (lender).** The lender's client rebuilds the wallet's scripts from
    the facility's public data and checks they match what is on chain. Funding
    moves the principal into the wallet, minus the protocol's origination fee
-   (capped at 2%), and starts the schedule.
+   (capped at 2% of what the borrower repays), and starts the schedule.
 3. **Spend (borrower).** The borrower pays suppliers from the wallet. The
    `covenant` script runs on every payment and rejects anything that pays an
    unapproved address, eats into the next instalment, or happens after an
-   instalment fell due.
+   instalment fell due. It also runs on every deposit, and only lets ADA and
+   the loan asset in.
 4. **Repay (anyone).** Each repayment moves one instalment into the facility,
-   from the wallet or from anywhere else. The lender collects whenever they
-   like.
+   from the wallet or from anywhere else. Repaying from the wallet is always
+   allowed, even when the borrower is behind. The lender collects whenever
+   they like.
 5. **Settle.** After the last instalment the borrower releases the wallet and
    keeps what is left. If an instalment and its grace period pass unpaid,
    anyone can mark the default; the wallet freezes, and anyone can foreclose
@@ -68,7 +70,14 @@ just frontend   # the web app against preprod at http://localhost:5173
 
 ### The app
 
-`just frontend` builds everything and serves the app. It needs a chain
+The app is hosted at **[bollard.credit](https://bollard.credit)** against
+preprod. It reaches the chain through a small proxy on the same host
+(`frontend/api/blockfrost.js`), which holds the provider key server-side and
+only forwards the read and submit calls the app makes, so no key ships to
+the browser. `just deploy-app` builds and deploys it to Vercel, and refuses
+to upload a build that contains a provider key.
+
+To run it locally, `just frontend` builds everything and serves the app. It needs a chain
 provider key for preprod: either copy [`frontend/.env.example`](frontend/.env.example)
 to `frontend/.env.local` and set `VITE_BLOCKFROST_PROJECT_ID` (or
 `VITE_KOIOS_API_KEY`), or paste a key into the app when it asks; a pasted key
@@ -154,23 +163,33 @@ each facility has its own addresses; `just show <id>` prints them.
 
 ## Tests
 
-- **On-chain:** 103 Aiken checks across `facility_test.ak` and
+- **On-chain:** 127 Aiken checks across `facility_test.ak` and
   `covenant_test.ak`: every redeemer's accept and reject paths, the attacks
   in the [threat model](spec/threat-model.md), and a shared test vector for
-  the facility id.
-- **Client:** codec round trips, plus six full lifecycles against the real
+  the facility id. Each rule added after the security review was checked by
+  disabling it and confirming a test fails.
+- **Client:** codec round trips, plus eight lifecycles against the real
   scripts in an in-memory emulator that evaluates them: default and
-  foreclosure, repayment and release, cancellation, a paused protocol, an
-  Open after someone registered the covenant first, and a borrower whose
-  wallet holds a single UTxO. They include the
+  foreclosure, repayment and release, catching up from the wallet when two
+  instalments behind on an ADA loan, cancellation, a paused protocol, an Open
+  after someone registered the covenant first, a borrower whose wallet holds
+  a single UTxO, and terms the facility would refuse. They include the
   covenant rejecting payments to the borrower, to a stranger, and below the
-  reserve; ADA pushed into the scripts' reward accounts; and foreclosing a
-  wallet stuffed with about 1,500 tokens within the network's limits.
+  reserve; refusing a deposit of 100 junk tokens; ADA pushed into the
+  scripts' reward accounts; and the lender's checks flagging a payee who
+  signs for the wallet.
 - **Devnet:** `just test` starts a Yaci devnet and runs the whole lifecycle on
   it: launch the protocol, publish the reference script, mint a test
   stablecoin, open (after a griefer registers the covenant first), verify,
   fund, spend, a rejected self-payment, repay, default, foreclose and finish.
-- **App:** unit tests for amount parsing and display (`frontend/src/format.test.ts`).
+- **App:** unit tests for amount parsing and display, and for the hosted
+  chain proxy's allow-list (`frontend/test/`).
+- **Browser wallet:** on the same devnet, Playwright drives the built app in
+  Chromium with a CIP-30 test wallet injected as `window.cardano`: the
+  borrower creates a wallet config and opens a facility, the lender funds it,
+  the borrower pays a supplier, a payment to the lender is rejected, and the
+  borrower repays from the wallet (`frontend/e2e/`). Extension wallets
+  (Eternl, Lace) are tested by hand.
 - **Deployment script:** tests for the README section it writes
   (`off-chain/src/report.test.ts`).
 
@@ -205,10 +224,22 @@ Things we ran into, in case they help the library's next release:
 - A withdraw-0 script has to be registered before it can authorize anything,
   so a per-instance admin script needs its own registration transaction ahead
   of the wallet mint.
+- With `depositors = []`, anyone can deposit any token, and the wallet's own
+  Spend check is quadratic in the number of tokens it holds: about 100
+  deposited tokens push every spend past the execution budget. A wallet that
+  holds a loan needs a depositor script that limits what can enter; Bollard's
+  covenant doubles as one.
+- `walletDepositParts` and `walletSpendParts` invoke delegated scripts as
+  withdrawals of 0. Anyone can push ADA into a script's reward account, after
+  which a withdrawal must take the whole balance, so Bollard builds those
+  parts itself with the account's actual balance.
 
 ## Status
 
-Hackathon project, preprod only, not audited. Do not use it with real funds.
+Hackathon project, preprod only. The validators and client were reviewed
+internally for this submission (the findings and fixes are in the
+[threat model](spec/threat-model.md), A12 and A17 to A23), but they have not
+had an independent audit. Do not use it with real funds.
 
 ## Team
 
