@@ -211,3 +211,11 @@ console.log(Array.isArray(words) ? words.join(' ') : words);
   INDEXER_URL="$API_URL" YACI_ADMIN_URL="http://localhost:10000" \
     just -f ../off-chain/Justfile deploy
 fi
+
+# Optionally drive the app in Chromium against the same devnet, using the
+# deployment the rehearsal just made, with each party's keys in a CIP-30
+# browser wallet (frontend/e2e). CI sets this.
+if [ -n "${BOLLARD_BROWSER_E2E:-}" ] && [ -f ../frontend/playwright.config.ts ]; then
+  echo "Driving the app in a browser with a CIP-30 wallet against the devnet ..."
+  (cd ../frontend && INDEXER_URL="$API_URL" YACI_ADMIN_URL="http://localhost:10000" npx playwright test)
+fi

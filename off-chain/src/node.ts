@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { config as loadDotenv } from "dotenv";
 import {
   BlockfrostProvider,
-  customNetwork,
   KoiosProvider,
   MeshWallet,
   type NetworkInput,
@@ -16,6 +15,7 @@ import {
 } from "@meshsdk/core";
 import { Bollard } from "./bollard.js";
 import type { ChainProvider } from "./contract.js";
+import { devnetNetwork } from "./network.js";
 import { protocolRefFor, type SettingsDeployment } from "./settings.js";
 
 const NETWORK_IDS = { preview: 0, preprod: 0, mainnet: 1 } as const;
@@ -107,53 +107,15 @@ export function createProvider(config: ProviderConfig): ChainProvider {
 }
 
 /**
- * The network to build for. A devnet has its own slot clock, derived from its
- * genesis and latest block; public networks are known to Mesh by name.
+ * The network to build for. A devnet has its own slot clock (see
+ * devnetNetwork); public networks are known to Mesh by name.
  */
 export async function resolveNetwork(
   env: Pick<BollardEnv, "network" | "provider">,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
-  let slotLengthMs = 1000;
-  let epochLength = 432000;
-  let magic: number | undefined;
-  let fromGenesis = false;
-  try {
-    const genesis = await provider.get("genesis");
-    if (Number(genesis?.slot_length) > 0) {
-      slotLengthMs = Number(genesis.slot_length) * 1000;
-      fromGenesis = true;
-    }
-    if (Number(genesis?.epoch_length) > 0) epochLength = Number(genesis.epoch_length);
-    if (Number.isSafeInteger(genesis?.network_magic)) magic = genesis.network_magic;
-  } catch {
-    // No genesis endpoint: measure the slot length from two blocks below.
-  }
-  const block = await provider.get("blocks/latest");
-  const slot = Number(block?.slot);
-  const time = Number(block?.time);
-  const height = Number(block?.height);
-  if (!Number.isFinite(slot) || !Number.isFinite(time)) {
-    throw new Error("The devnet returned no latest block to derive its slot timing");
-  }
-  if (!fromGenesis && height > 10) {
-    try {
-      const earlier = await provider.get(`blocks/${height - 10}`);
-      const dSlot = slot - Number(earlier?.slot);
-      const dTime = time - Number(earlier?.time);
-      if (dSlot > 0 && dTime > 0) slotLengthMs = Math.round((dTime * 1000) / dSlot);
-    } catch {
-      // keep 1 s slots
-    }
-  }
-  return customNetwork({
-    name: "devnet",
-    magic,
-    systemStart: time * 1000 - slot * slotLengthMs,
-    slotLengthMs,
-    epochLength,
-  });
+  return devnetNetwork(provider);
 }
 
 // ----------------------------------------------------------- deployments
@@ -233,6 +195,8 @@ export async function createBollardFromEnv(env: BollardEnv, deployment: Deployme
 // ----------------------------------------------------------------- waits
 
 export { waitForTx, waitUntil } from "./wait.js";
+export { MeshWallet, YaciProvider } from "@meshsdk/core";
+export type { ChainProvider } from "./contract.js";
 
 /** On a local Yaci devnet, fund an address from its faucet (`ada` in ADA). */
 export async function topupOnDevnet(

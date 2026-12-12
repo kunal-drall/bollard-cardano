@@ -3,6 +3,7 @@
 export * from "./bollard.js";
 export * from "./codec.js";
 export * from "./contract.js";
+export * from "./network.js";
 export * from "./scripts.js";
 export * from "./settings.js";
 export * from "./wait.js";

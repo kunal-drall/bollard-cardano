@@ -2,6 +2,16 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 
+// On a local devnet (VITE_NETWORK=devnet) the app reads Yaci Store's
+// Blockfrost-compatible API through this same-origin proxy.
+const devnetProxy = {
+  "/yaci": {
+    target: process.env.YACI_STORE_URL || "http://localhost:8080",
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/yaci/, ""),
+  },
+};
+
 export default defineConfig({
   plugins: [
     react(),
@@ -17,7 +27,9 @@ export default defineConfig({
     port: 5173,
     // deployments/*.json live at the repository root.
     fs: { allow: [".."] },
+    proxy: devnetProxy,
   },
+  preview: { proxy: devnetProxy },
   build: { target: "es2022", chunkSizeWarningLimit: 8000 },
   optimizeDeps: { esbuildOptions: { target: "es2022" } },
 });

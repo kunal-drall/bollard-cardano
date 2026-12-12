@@ -1,16 +1,21 @@
-import type { Bollard, ChainProvider, Facility, ProtocolParams } from "bollard-off-chain";
+import type { Bollard, ChainProvider, Facility, NetworkInput, ProtocolParams } from "bollard-off-chain";
 import { waitForTx } from "bollard-off-chain";
 import { BrowserWallet } from "bollard-off-chain/browser";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   deployment,
-  envProviderKey,
   explainError,
   explorerTx,
+  fixedSource,
+  hasHostedSource,
+  hostedSource,
   makeClient,
   makeProvider,
   NETWORK,
+  NETWORK_NAME,
+  networkFor,
   type ProviderKey,
+  type Source,
   storedProviderKey,
   storeProviderKey,
 } from "./chain";
@@ -36,13 +41,16 @@ type Status =
   | { kind: "error"; text: string };
 
 export function App() {
-  const [key, setKey] = useState<ProviderKey | null>(() => envProviderKey() ?? storedProviderKey());
-  const provider = useMemo<ChainProvider | null>(() => (key ? makeProvider(key) : null), [key]);
+  const [source, setSource] = useState<Source | null>(() => fixedSource() ?? storedProviderKey());
+  // A hosted build first asks its own proxy; the key form shows only if that fails.
+  const [probing, setProbing] = useState(() => !source && hasHostedSource);
+  const provider = useMemo<ChainProvider | null>(() => (source ? makeProvider(source) : null), [source]);
+  const [network, setNetwork] = useState<NetworkInput | null>(NETWORK === "devnet" ? null : NETWORK);
   const [wallet, setWallet] = useState<BrowserWallet | undefined>();
   const [me, setMe] = useState<Me | null>(null);
   const client = useMemo(
-    () => (provider && deployment ? makeClient(provider, wallet) : null),
-    [provider, wallet],
+    () => (provider && network && deployment ? makeClient(provider, network, wallet) : null),
+    [provider, network, wallet],
   );
   const [facilities, setFacilities] = useState<Facility[] | null>(null);
   const [params, setParams] = useState<ProtocolParams | null>(null);
@@ -56,6 +64,19 @@ export function App() {
     const t = setInterval(() => setNow(Date.now()), 5_000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!probing) return;
+    void hostedSource().then((s) => {
+      if (s) setSource(s);
+      setProbing(false);
+    });
+  }, [probing]);
+
+  useEffect(() => {
+    if (!provider || NETWORK !== "devnet") return;
+    networkFor(provider).then(setNetwork, (e) => setLoadError(`Could not read the devnet's clock: ${explainError(e)}`));
+  }, [provider]);
 
   const refresh = useCallback(async () => {
     if (!client) return;
@@ -130,7 +151,7 @@ export function App() {
           <a href={DOCS_URL} target="_blank" rel="noreferrer">Docs ↗</a>
         </nav>
         <div className="nav-end">
-          <span className="network-chip"><i aria-hidden="true" />{NETWORK === "preprod" ? "Preprod" : "Preview"}</span>
+          <span className="network-chip"><i aria-hidden="true" />{NETWORK_NAME}</span>
           <Connect wallet={wallet} me={me} onConnect={setWallet} onError={(text) => setStatus({ kind: "error", text })} />
         </div>
       </header>
@@ -139,7 +160,7 @@ export function App() {
         <Home
           facilities={facilities}
           params={params}
-          ready={!!(deployment && key)}
+          ready={!!(deployment && source)}
           onOpen={() => select("new")}
           onBrowse={() => { setSelected(null); setView("facilities"); }}
           onSelect={select}
@@ -155,8 +176,10 @@ export function App() {
           deployment uses <code>{deployment.scripts.facilityHash}</code>. Build with the Aiken version and
           lockfile in <code>on-chain/</code>, or redeploy.
         </Notice>
-      ) : !key ? (
-        <KeyForm onSave={(k) => { storeProviderKey(k); setKey(k); }} />
+      ) : probing ? (
+        <Notice title={`Connecting to ${NETWORK}`}>Reading the chain through this site&apos;s provider.</Notice>
+      ) : !source ? (
+        <KeyForm onSave={(k) => { storeProviderKey(k); setSource(k); }} />
       ) : (
         <main className="workspace">
           <aside className="rail panel">
@@ -167,8 +190,8 @@ export function App() {
               onSelect={select}
               error={loadError}
             />
-            {!envProviderKey() && (
-              <button className="link rail-key" onClick={() => { storeProviderKey(null); setKey(null); }}>
+            {source && (source.kind === "blockfrost" || source.kind === "koios") && !fixedSource() && (
+              <button className="link rail-key" onClick={() => { storeProviderKey(null); setSource(null); }}>
                 Change provider key
               </button>
             )}
@@ -205,9 +228,13 @@ export function App() {
         {status.kind === "done" && (
           <span>
             {status.text}: confirmed.{" "}
-            <a href={explorerTx(status.tx)} target="_blank" rel="noreferrer">
-              View transaction
-            </a>
+            {explorerTx(status.tx) ? (
+              <a href={explorerTx(status.tx)!} target="_blank" rel="noreferrer">
+                View transaction
+              </a>
+            ) : (
+              <code title={status.tx}>{status.tx.slice(0, 16)}…</code>
+            )}
           </span>
         )}
         {status.kind === "error" && <span>{status.text}</span>}

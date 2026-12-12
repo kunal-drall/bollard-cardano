@@ -90,7 +90,7 @@ export function FacilityView({ f, client, me, params, now, run }: Props) {
               "Closed"
             ) : (
               <>
-                <a href={explorerAddress(f.scripts.walletAddress)} target="_blank" rel="noreferrer">
+                <a href={explorerAddress(f.scripts.walletAddress) ?? undefined} target="_blank" rel="noreferrer">
                   {walletHolds === null ? "…" : `${formatAmount(walletHolds)} ${asset}`}
                 </a>
               </>

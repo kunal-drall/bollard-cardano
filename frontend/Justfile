@@ -18,5 +18,9 @@ test: _install
     npm run --silent typecheck
     npm test
 
+# Publish the app to Vercel against preprod (see scripts/deploy-vercel.sh).
+deploy-vercel: _install
+    @sh scripts/deploy-vercel.sh
+
 clean:
-    @rm -rf node_modules dist
+    @rm -rf node_modules dist .vercel/output

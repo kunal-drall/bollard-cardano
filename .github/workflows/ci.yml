@@ -1,7 +1,8 @@
 # Builds everything and runs every test, including the end-to-end test on a
 # throwaway Yaci devnet (required here: CARDANO_INIT_REQUIRE_DEVNET turns the
 # devnet's graceful skip into a failure). On the same devnet it then rehearses
-# the full public-network deployment, demo facilities included.
+# the full public-network deployment, demo facilities included, and drives the
+# app in Chromium with CIP-30 browser wallets.
 name: CI
 
 on:
@@ -36,16 +37,23 @@ jobs:
       - name: just build
         run: just build
 
+      - name: Install Chromium for the browser test
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
       - name: just test
         env:
           CARDANO_INIT_REQUIRE_DEVNET: "1"
           BOLLARD_REHEARSE_DEPLOY: "1"
+          BOLLARD_BROWSER_E2E: "1"
         run: just test
 
-      - name: Keep the devnet log
+      - name: Keep the devnet log and browser traces
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: devnet-log
-          path: devnet/.yaci-devnet.log
+          path: |
+            devnet/.yaci-devnet.log
+            frontend/test-results/
           if-no-files-found: ignore

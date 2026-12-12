@@ -4,13 +4,15 @@
 import {
   Bollard,
   type ChainProvider,
+  devnetNetwork,
   type FacilityDatum,
   loanUnit,
+  type NetworkInput,
   type OutRef,
   protocolRefFor,
   type SettingsDeployment,
 } from "bollard-off-chain";
-import { BlockfrostProvider, BrowserWallet, KoiosProvider } from "bollard-off-chain/browser";
+import { BlockfrostProvider, BrowserWallet, KoiosProvider, YaciProvider } from "bollard-off-chain/browser";
 import { decodeAssetName } from "./format";
 
 export type Deployment = {
@@ -21,7 +23,8 @@ export type Deployment = {
   testToken?: { policyId: string; name: string; ticker: string };
 };
 
-export const NETWORK = (import.meta.env.VITE_NETWORK || "preprod") as "preprod" | "preview";
+export const NETWORK = (import.meta.env.VITE_NETWORK || "preprod") as "preprod" | "preview" | "devnet";
+export const NETWORK_NAME = { preprod: "Preprod", preview: "Preview", devnet: "Devnet" }[NETWORK];
 
 const deployments = import.meta.glob("../../deployments/*.json", {
   eager: true,
@@ -34,8 +37,37 @@ export const deployment: Deployment | null =
 // ------------------------------------------------------------- provider
 
 export type ProviderKey = { kind: "blockfrost" | "koios"; key: string };
+/**
+ * Where the app reads the chain: a provider key the user holds, a
+ * Blockfrost-compatible proxy hosted with the app (it holds the key on the
+ * server), or a local devnet's Blockfrost-compatible API.
+ */
+export type Source = ProviderKey | { kind: "hosted" | "devnet"; url: string };
 
 const STORAGE_KEY = `bollard.providerKey.${NETWORK}`;
+/** Set by the hosted build, e.g. /api/blockfrost. */
+const HOSTED_URL = (import.meta.env.VITE_CHAIN_PROXY ?? "").trim().replace(/\/+$/, "");
+/** A devnet's Yaci Store API, proxied by the Vite server (see vite.config.ts). */
+const DEVNET_URL = (import.meta.env.VITE_YACI_URL || "/yaci/api/v1/").trim();
+
+/** A source fixed by the build: the devnet, or a key in the environment. */
+export function fixedSource(): Source | null {
+  if (NETWORK === "devnet") return { kind: "devnet", url: DEVNET_URL };
+  return envProviderKey();
+}
+
+export const hasHostedSource = HOSTED_URL !== "";
+
+/** The hosted proxy, if this build has one and it answers. */
+export async function hostedSource(): Promise<Source | null> {
+  if (!HOSTED_URL) return null;
+  try {
+    const res = await fetch(`${HOSTED_URL}/health`, { signal: AbortSignal.timeout(10_000) });
+    return res.ok ? { kind: "hosted", url: HOSTED_URL } : null;
+  } catch {
+    return null;
+  }
+}
 
 export function envProviderKey(): ProviderKey | null {
   const blockfrost = (import.meta.env.VITE_BLOCKFROST_PROJECT_ID ?? "").trim();
@@ -63,15 +95,29 @@ export function storeProviderKey(key: ProviderKey | null): void {
   }
 }
 
-export function makeProvider(k: ProviderKey): ChainProvider {
-  return k.kind === "blockfrost" ? new BlockfrostProvider(k.key) : new KoiosProvider(NETWORK, k.key);
+export function makeProvider(s: Source): ChainProvider {
+  switch (s.kind) {
+    case "blockfrost":
+      return new BlockfrostProvider(s.key);
+    case "koios":
+      return new KoiosProvider(NETWORK === "preview" ? "preview" : "preprod", s.key);
+    case "hosted":
+      return new BlockfrostProvider(s.url);
+    case "devnet":
+      return new YaciProvider(s.url);
+  }
 }
 
-export function makeClient(provider: ChainProvider, wallet?: BrowserWallet): Bollard {
+/** The network to build for: a public one by name, or a devnet's own slot clock. */
+export async function networkFor(provider: ChainProvider): Promise<NetworkInput> {
+  return NETWORK === "devnet" ? devnetNetwork(provider) : NETWORK;
+}
+
+export function makeClient(provider: ChainProvider, network: NetworkInput, wallet?: BrowserWallet): Bollard {
   if (!deployment) throw new Error("No deployment");
   return new Bollard({
     provider,
-    network: NETWORK,
+    network,
     wallet,
     protocol: protocolRefFor(deployment.protocol, 0),
     facilityRef: deployment.facilityRef,
@@ -109,12 +155,13 @@ export function assetLabel(d: Pick<FacilityDatum, "loanPolicy" | "loanName">): s
   return decodeAssetName(d.loanName) ?? `${d.loanPolicy.slice(0, 8)}…`;
 }
 
-export function explorerTx(hash: string): string {
-  return `https://${NETWORK}.cardanoscan.io/transaction/${hash}`;
+/** An explorer link, or null on a devnet, which has none. */
+export function explorerTx(hash: string): string | null {
+  return NETWORK === "devnet" ? null : `https://${NETWORK}.cardanoscan.io/transaction/${hash}`;
 }
 
-export function explorerAddress(address: string): string {
-  return `https://${NETWORK}.cardanoscan.io/address/${address}`;
+export function explorerAddress(address: string): string | null {
+  return NETWORK === "devnet" ? null : `https://${NETWORK}.cardanoscan.io/address/${address}`;
 }
 
 export { loanUnit };

@@ -1,0 +1,39 @@
+# Publish the app to Vercel against preprod: build here, upload the result.
+#
+# The page reads the chain through api/blockfrost.js, which needs the Vercel
+# project's BLOCKFROST_PROJECT_ID (add it once, as a secret:
+#   vercel env add BLOCKFROST_PROJECT_ID --environment production --sensitive
+# from this directory). Without it the app asks each visitor for a key.
+#
+# Invoked via `sh scripts/deploy-vercel.sh` from frontend/.
+set -eu
+
+if ! command -v vercel >/dev/null 2>&1; then
+  echo "✗ The Vercel CLI is not installed: npm install -g vercel, then vercel login."
+  exit 1
+fi
+if [ ! -f ../deployments/preprod.json ]; then
+  echo "• No deployments/preprod.json yet (run just deploy first): the app will"
+  echo "  show its overview, but no facilities."
+fi
+
+[ -f .vercel/project.json ] || vercel link --yes --project "${VERCEL_PROJECT:-bollard-cardano}"
+vercel pull --yes --environment=production >/dev/null
+vercel build --prod
+
+# A provider key must never ship in the page. The build command blanks the
+# VITE_* keys; make sure none of the keys this machine holds made it in anyway.
+keys=""
+for file in ../off-chain/.env.local .env.local .env .vercel/.env.production.local; do
+  [ -f "$file" ] || continue
+  keys="$keys $(grep -E '^(VITE_)?(BLOCKFROST_PROJECT_ID|KOIOS_API_KEY|DEMETER_API_KEY)=' "$file" | cut -d= -f2- | tr -d "\"' " || true)"
+done
+for key in $keys; do
+  [ "${#key}" -ge 8 ] || continue
+  if grep -rqF -- "$key" .vercel/output/static; then
+    echo "✗ A provider key held on this machine is in the built page. Not deploying."
+    exit 1
+  fi
+done
+
+vercel deploy --prebuilt --prod

@@ -57,6 +57,12 @@ deploy: build-on-chain build-off-chain
     @echo '{{BOLD + CYAN}}▶ off-chain · deploying · MeshJS{{NORMAL}}'
     @just -f off-chain/Justfile deploy
 
+# Publish the app to Vercel against preprod. The page reads the chain through a
+# small proxy that holds the Vercel project's BLOCKFROST_PROJECT_ID.
+deploy-app: build-on-chain build-off-chain
+    @echo '{{BOLD + CYAN}}▶ frontend · publishing · Vercel{{NORMAL}}'
+    @just -f frontend/Justfile deploy-vercel
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain build-frontend
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
