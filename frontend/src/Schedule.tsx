@@ -13,8 +13,23 @@ const PAD = 28;
 
 type Props = { d: FacilityDatum; now: number; asset: string };
 
+/** Beyond this many instalments the posts would merge; a sentence says it instead. */
+const MAX_POSTS = 48;
+
 export function Schedule({ d, now, asset }: Props) {
   const n = Number(d.installments);
+  if (n > MAX_POSTS) {
+    const next = Number(d.paid) + 1;
+    return (
+      <figure className="schedule">
+        <figcaption>
+          {describe(d, n, next)}: {n} instalments of {formatAmount(d.installment)} {asset}, one every{" "}
+          {formatOffset(Number(d.intervalMs))}
+          {d.status !== "open" && `, ${Number(d.paid)} paid`}.
+        </figcaption>
+      </figure>
+    );
+  }
   const started = d.status !== "open";
   const t0 = started ? Number(d.fundedAt) : 0;
   const due = (k: number) => t0 + k * Number(d.intervalMs);

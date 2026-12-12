@@ -6,6 +6,7 @@ import {
   loanUnit,
   originationFee,
   type ProtocolParams,
+  TOKEN_OUTPUT_LOVELACE,
   tooLarge,
   type WalletScriptRefs,
 } from "bollard-off-chain";
@@ -111,12 +112,17 @@ export function FacilityView({ f, client, me, params, now, run }: Props) {
         <h2>What the wallet may do</h2>
         <p>
           While the loan is being repaid, money leaves the wallet only to the payees below or to the
-          facility itself. The wallet always keeps the next instalment, and once an instalment is past
-          due it can only repay.
+          facility itself. Paying a payee keeps the next instalment in the wallet and stops once an
+          instalment is due; repaying the facility from the wallet is always allowed. Only ADA and the
+          loan asset can be deposited into it.
         </p>
         <ul className="payees">
           {d.payees.map((p) => (
-            <li key={p.hash}>{credentialLabel(p, me?.keyHash)}</li>
+            <li key={p.hash}>
+              <span>{credentialLabel(p, me?.keyHash)}</span>
+              <code>{p.hash}</code>
+              {p.kind === "key" && p.hash === d.borrower.hash && <strong> is the borrower</strong>}
+            </li>
           ))}
         </ul>
       </section>
@@ -246,7 +252,13 @@ function FundAction(props: {
 }) {
   const { f, checks, params } = props;
   const d = f.datum;
-  const fee = params ? originationFee(d.principal, params.feeBps) : null;
+  const fee = params ? originationFee(d, params.feeBps) : null;
+  // The treasury's share travels in its own output, which needs at least
+  // 1.5 ADA: for a token loan the lender adds that, for a small ADA fee the
+  // lender tops it up.
+  const isAda = loanUnit(d) === "lovelace";
+  const treasuryAda = fee === null ? null : isAda ? (fee > TOKEN_OUTPUT_LOVELACE ? fee : TOKEN_OUTPUT_LOVELACE) : TOKEN_OUTPUT_LOVELACE;
+  const extra = fee === null || treasuryAda === null ? null : isAda ? treasuryAda - fee : treasuryAda;
   const ok = !!checks && checks.length > 0 && checks.every((c) => c.ok);
   const fixedLender = d.lender && props.me && !(d.lender.kind === "key" && d.lender.hash === props.me.keyHash);
   return (
@@ -275,7 +287,9 @@ function FundAction(props: {
           fixedLender
             ? "This facility names a different lender."
             : fee !== null
-              ? `The wallet receives ${formatAmount(d.principal - fee)} ${props.asset}; ${formatAmount(fee)} goes to the protocol treasury.`
+              ? `The wallet receives ${formatAmount(d.principal - fee)} ${props.asset}; ${formatAmount(fee)} goes to the protocol treasury` +
+                (extra && extra > 0n ? `, with ${formatAmount(extra)} ADA more so its output holds the minimum.` : ".") +
+                " You also pay the network fee."
               : undefined
         }
         disabled={!props.me || !ok || !!fixedLender || params?.paused}
@@ -332,9 +346,9 @@ function PayForm(props: { f: Facility; client: Bollard; run: Run; asset: string;
 }
 
 /**
- * Foreclose. A wallet someone stuffed with tokens is too large to foreclose
- * with its scripts inline; then they are published as reference scripts at
- * the caller's address first (a second transaction; the ADA stays theirs).
+ * Foreclose. If the transaction is too large with the wallet's scripts
+ * inline, they are published as reference scripts at the caller's address
+ * first (a second transaction; the ADA stays theirs).
  */
 async function foreclose(client: Bollard, f: Facility, run: Run): Promise<void> {
   let refs: WalletScriptRefs | undefined;

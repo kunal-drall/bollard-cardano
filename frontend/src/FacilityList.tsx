@@ -31,9 +31,11 @@ export function FacilityList(props: {
       <ul className="facilities">
         {facilities?.map((f) => {
           const d = f.datum;
+          // Anyone can open a facility naming you as lender; it is yours only
+          // once you fund it.
           const mine =
             me && ((d.borrower.kind === "key" && d.borrower.hash === me.keyHash) ||
-              (d.lender?.kind === "key" && d.lender.hash === me.keyHash));
+              (d.status !== "open" && d.lender?.kind === "key" && d.lender.hash === me.keyHash));
           return (
             <li key={f.id}>
               <button

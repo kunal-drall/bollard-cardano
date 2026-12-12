@@ -53,7 +53,7 @@ export function Home(props: {
             </div>
             <div>
               <dt>Chain cost per loan</dt>
-              <dd>≈ 8 ADA</dd>
+              <dd>≈ 9 ADA</dd>
             </div>
           </dl>
         </div>
@@ -106,11 +106,7 @@ export function Home(props: {
                   <span className="live-amount">
                     {formatAmount(f.datum.principal)} <small>{assetLabel(f.datum)}</small>
                   </span>
-                  <span className="progress" aria-label={`${f.datum.paid} of ${f.datum.installments} instalments paid`}>
-                    {Array.from({ length: Number(f.datum.installments) }, (_, k) => (
-                      <i key={k} className={k < Number(f.datum.paid) ? "paid" : ""} />
-                    ))}
-                  </span>
+                  <Progress paid={f.datum.paid} of={f.datum.installments} />
                   <span className="live-id">{shortHash(f.id, 5)}</span>
                 </button>
               </li>
@@ -232,5 +228,26 @@ function WalletMock() {
         <span>repaid on time</span>
       </div>
     </div>
+  );
+}
+
+/** One mark per instalment, or a single bar once there are too many to draw. */
+function Progress({ paid, of }: { paid: bigint; of: bigint }) {
+  const label = `${paid} of ${of} instalments paid`;
+  if (of > 24n) {
+    const pct = Number((paid * 100n) / of);
+    return (
+      <span className="progress" aria-label={label}>
+        <i className="paid" style={{ flex: `0 0 ${pct}%` }} />
+        <i />
+      </span>
+    );
+  }
+  return (
+    <span className="progress" aria-label={label}>
+      {Array.from({ length: Number(of) }, (_, k) => (
+        <i key={k} className={k < Number(paid) ? "paid" : ""} />
+      ))}
+    </span>
   );
 }

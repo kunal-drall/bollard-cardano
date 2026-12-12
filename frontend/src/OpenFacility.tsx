@@ -48,17 +48,22 @@ export function OpenFacility(props: {
   const walletConfig = config ?? walletConfigFor(me.keyHash);
 
   const setUpConfig = async () => {
+    let policy: string | null = null;
     const tx = await run("Create your wallet config", async () => {
       const { built, ref } = await launchWalletConfig({
         provider: client.provider,
         wallet: props.wallet!,
         network: client.network,
       });
-      rememberWalletConfig(me.keyHash, ref.policyId);
-      setConfig(ref.policyId);
+      policy = ref.policyId;
       return built;
     });
-    if (!tx) setConfig(walletConfigFor(me.keyHash));
+    // Remembered only once it is on chain: a config never signed or never
+    // confirmed would otherwise be offered for every later facility.
+    if (tx && policy) {
+      rememberWalletConfig(me.keyHash, policy);
+      setConfig(policy);
+    }
   };
 
   const submit = async () => {

@@ -207,7 +207,7 @@ export function App() {
                 onOpened={(id) => { setSelected(id); }}
               />
             ) : current ? (
-              <FacilityView f={current} client={client!} me={me} params={params} now={now} run={run} />
+              <FacilityView key={current.id} f={current} client={client!} me={me} params={params} now={now} run={run} />
             ) : (
               <div className="panel empty">
                 <h1>Pick a facility</h1>

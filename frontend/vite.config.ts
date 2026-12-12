@@ -25,8 +25,13 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    // deployments/*.json live at the repository root.
-    fs: { allow: [".."] },
+    fs: {
+      // This package, plus deployments/*.json at the repository root. The
+      // linked client is reached through node_modules (preserveSymlinks).
+      allow: [".", "../deployments"],
+      // Vite's defaults, plus the CLI's demo wallets (they hold mnemonics).
+      deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.demo-wallets.json"],
+    },
     proxy: devnetProxy,
   },
   preview: { proxy: devnetProxy },
