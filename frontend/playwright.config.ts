@@ -30,6 +30,7 @@ export default defineConfig({
     env: {
       VITE_NETWORK: "devnet",
       VITE_BLOCKFROST_PROJECT_ID: "",
+      VITE_DEMETER_API_KEY: "",
       VITE_KOIOS_API_KEY: "",
       VITE_CHAIN_PROXY: "",
     },

@@ -324,6 +324,7 @@ textarea { font-family: "Overpass Mono", ui-monospace, monospace; font-size: 0.8
 .notice h1, .keyform h1 { font-size: clamp(1.6rem, 3vw, 2.2rem); letter-spacing: -0.02em; }
 .notice p, .keyform > p { color: var(--muted); }
 .keyform button { justify-self: start; }
+.keyform .field-error { color: var(--danger, #ff8a80); font-size: 0.9rem; }
 
 .choice { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .choice legend { font-weight: 700; margin-bottom: 0.5rem; padding: 0; font-size: 0.92rem; }

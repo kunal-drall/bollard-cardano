@@ -9,6 +9,7 @@ import {
   fixedSource,
   hasHostedSource,
   hostedSource,
+  isDemeterKey,
   makeClient,
   makeProvider,
   NETWORK,
@@ -190,7 +191,7 @@ export function App() {
               onSelect={select}
               error={loadError}
             />
-            {source && (source.kind === "blockfrost" || source.kind === "koios") && !fixedSource() && (
+            {source && source.kind !== "hosted" && source.kind !== "devnet" && !fixedSource() && (
               <button className="link rail-key" onClick={() => { storeProviderKey(null); setSource(null); }}>
                 Change provider key
               </button>
@@ -313,17 +314,20 @@ function Connect(props: {
 function KeyForm({ onSave }: { onSave: (k: ProviderKey) => void }) {
   const [kind, setKind] = useState<ProviderKey["kind"]>("blockfrost");
   const [value, setValue] = useState("");
+  const key = value.trim();
+  const malformed = kind === "demeter" && key !== "" && !isDemeterKey(key);
   return (
     <form
       className="keyform panel"
       onSubmit={(e) => {
         e.preventDefault();
-        if (value.trim()) onSave({ kind, key: value.trim() });
+        if (key && !malformed) onSave({ kind, key });
       }}
     >
       <h1>Connect to {NETWORK}</h1>
       <p>
         Bollard reads the chain through your own provider key. It stays in this browser. A free{" "}
+        <a href="https://demeter.run" target="_blank" rel="noreferrer">Demeter</a> Blockfrost port or{" "}
         <a href="https://blockfrost.io" target="_blank" rel="noreferrer">Blockfrost</a> project for{" "}
         {NETWORK} is enough.
       </p>
@@ -334,15 +338,33 @@ function KeyForm({ onSave }: { onSave: (k: ProviderKey) => void }) {
           Blockfrost project id
         </label>
         <label>
+          <input type="radio" name="kind" checked={kind === "demeter"} onChange={() => setKind("demeter")} />
+          Demeter key
+        </label>
+        <label>
           <input type="radio" name="kind" checked={kind === "koios"} onChange={() => setKind("koios")} />
           Koios token
         </label>
       </fieldset>
       <label className="field">
-        <span>{kind === "blockfrost" ? "Project id" : "Token"}</span>
-        <input value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" spellCheck={false} placeholder={kind === "blockfrost" ? `${NETWORK}…` : ""} />
+        <span>{{ blockfrost: "Project id", demeter: "API key", koios: "Token" }[kind]}</span>
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={{ blockfrost: `${NETWORK}…`, demeter: "blockfrost…", koios: "" }[kind]}
+          aria-invalid={malformed}
+          aria-describedby={malformed ? "key-error" : undefined}
+        />
       </label>
-      <button className="primary glow" type="submit" disabled={!value.trim()}>Save and load facilities</button>
+      {malformed && (
+        <p id="key-error" className="field-error">
+          A Demeter key is one word of lowercase letters, digits, underscores and hyphens. Copy it from
+          your Blockfrost port in the Demeter console.
+        </p>
+      )}
+      <button className="primary glow" type="submit" disabled={!key || malformed}>Save and load facilities</button>
     </form>
   );
 }

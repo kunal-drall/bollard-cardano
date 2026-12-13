@@ -74,15 +74,16 @@ just frontend   # the web app against preprod at http://localhost:5173
 
 The app is hosted at **[bollard.credit](https://bollard.credit)** against
 preprod. It reaches the chain through a small proxy on the same host
-(`frontend/api/blockfrost.js`), which holds the provider key server-side and
+(`frontend/api/blockfrost.js`), which holds the provider key (a
+[Demeter](https://demeter.run) Blockfrost port, or a Blockfrost project) server-side and
 only forwards the read and submit calls the app makes, so no key ships to
 the browser. `just deploy-app` builds and deploys it to Vercel, and refuses
 to upload a build that contains a provider key.
 
 To run it locally, `just frontend` builds everything and serves the app. It needs a chain
 provider key for preprod: either copy [`frontend/.env.example`](frontend/.env.example)
-to `frontend/.env.local` and set `VITE_BLOCKFROST_PROJECT_ID` (or
-`VITE_KOIOS_API_KEY`), or paste a key into the app when it asks; a pasted key
+to `frontend/.env.local` and set `VITE_DEMETER_API_KEY`, `VITE_BLOCKFROST_PROJECT_ID`
+or `VITE_KOIOS_API_KEY`, or paste a key into the app when it asks; a pasted key
 is kept only in your browser. Connect a CIP-30 wallet (Eternl, Lace, Nami)
 set to preprod.
 

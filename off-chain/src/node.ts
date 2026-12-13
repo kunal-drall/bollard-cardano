@@ -25,9 +25,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** Repository root (this file is off-chain/src/node.ts or off-chain/dist/node.js). */
 export const REPO_ROOT = resolve(here, "..", "..");
 
-// Demeter's Blockfrost-compatible API, authenticated by the key in the hostname.
+// A Demeter Blockfrost port. Mesh sends no header when given a URL, so the key
+// goes in the host name, which Demeter also accepts. Paths start at the root.
 const demeterUrl = (network: Network, apiKey: string) =>
-  `https://${apiKey}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`;
+  `https://${apiKey}.cardano-${network}.blockfrost-m1.dmtr.host`;
 
 // How this project reaches the chain, from ../.env and off-chain/.env.local:
 //   • INDEXER_URL set → a local devnet (Yaci DevKit); no key needed.
@@ -69,6 +70,9 @@ export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): EnvResult
   } else if (blockfrost) {
     provider = { kind: "blockfrost", projectId: blockfrost };
   } else if (demeter) {
+    if (!/^[a-z0-9][a-z0-9_-]{7,62}$/.test(demeter)) {
+      missing.push("DEMETER_API_KEY as Demeter shows it (one lowercase word)");
+    }
     provider = {
       kind: "demeter",
       url: demeterUrl(network in NETWORK_IDS ? network : "preprod", demeter),

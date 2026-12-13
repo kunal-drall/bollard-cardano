@@ -1,9 +1,11 @@
 # Publish the app to Vercel against preprod: build here, upload the result.
 #
-# The page reads the chain through api/blockfrost.js, which needs the Vercel
-# project's BLOCKFROST_PROJECT_ID (add it once, as a secret:
-#   vercel env add BLOCKFROST_PROJECT_ID --environment production --sensitive
-# from this directory). Without it the app asks each visitor for a key.
+# The page reads the chain through api/blockfrost.js, which needs a provider
+# key in the Vercel project: DEMETER_API_KEY (a Demeter Blockfrost port on
+# preprod) or BLOCKFROST_PROJECT_ID. Add it once, as a secret, from this
+# directory:
+#   vercel env add DEMETER_API_KEY --environment production --sensitive
+# Without one the app asks each visitor for a key.
 #
 # Invoked via `sh scripts/deploy-vercel.sh` from frontend/.
 set -eu

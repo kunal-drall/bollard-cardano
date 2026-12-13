@@ -60,4 +60,51 @@ describe("the hosted Blockfrost proxy", () => {
     expect((await call("health")).status).toBe(503);
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  // Demeter answers /genesis with its port's network; everything else is the app's call.
+  const demeter = (magic = 1, status = 200) => {
+    const fetch = vi.fn(async (url) =>
+      url.endsWith("/genesis")
+        ? new Response(JSON.stringify({ network_magic: magic }), { status, headers: { "content-type": "application/json" } })
+        : new Response('{"ok":true}', { headers: { "content-type": "application/json" } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  };
+  const DMTR = "https://cardano-preprod.blockfrost-m1.dmtr.host";
+
+  it("sends a Demeter key in Blockfrost's header, once its port is checked to be preprod", async () => {
+    vi.stubEnv("DEMETER_API_KEY", "blockfrost1testkeyone");
+    const fetch = demeter();
+    const res = await call("blocks/latest", {}, "&count=5");
+    expect(res.status).toBe(200);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([`${DMTR}/genesis`, `${DMTR}/blocks/latest?count=5`]);
+    for (const [, init] of fetch.mock.calls) expect(init.headers.project_id).toBe("blockfrost1testkeyone");
+    const body = new Uint8Array([0x84]);
+    await call("tx/submit", { method: "POST", body, headers: { "content-type": "application/cbor" } });
+    expect(fetch.mock.calls.map(([url]) => url).slice(2)).toEqual([`${DMTR}/tx/submit`]);
+  });
+
+  it("refuses a Demeter key for another network, or one Demeter refuses", async () => {
+    vi.stubEnv("DEMETER_API_KEY", "blockfrost1previewkey");
+    let fetch = demeter(2);
+    expect((await call("health")).status).toBe(503);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    vi.stubEnv("DEMETER_API_KEY", "blockfrost1revokedkey");
+    fetch = demeter(1, 401);
+    expect((await call("health")).status).toBe(503);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    vi.stubEnv("DEMETER_API_KEY", "not a key");
+    fetch = demeter();
+    expect((await call("health")).status).toBe(503);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("prefers a preprod Blockfrost id to a Demeter key", async () => {
+    vi.stubEnv("BLOCKFROST_PROJECT_ID", "preprodTESTKEY");
+    vi.stubEnv("DEMETER_API_KEY", "blockfrost1testkeytwo");
+    const fetch = upstream();
+    await call("health");
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["https://cardano-preprod.blockfrost.io/api/v0/health"]);
+  });
 });

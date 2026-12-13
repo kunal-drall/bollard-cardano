@@ -36,7 +36,15 @@ export const deployment: Deployment | null =
 
 // ------------------------------------------------------------- provider
 
-export type ProviderKey = { kind: "blockfrost" | "koios"; key: string };
+export type ProviderKey = { kind: "blockfrost" | "demeter" | "koios"; key: string };
+
+/**
+ * A Demeter Blockfrost port. Mesh sends no header when given a URL, so the
+ * key goes in the host name, which Demeter also accepts: it must be one
+ * hostname label (Demeter's keys are lowercase bech32).
+ */
+export const isDemeterKey = (key: string) => /^[a-z0-9][a-z0-9_-]{7,62}$/.test(key);
+const demeterUrl = (key: string) => `https://${key}.cardano-${NETWORK}.blockfrost-m1.dmtr.host`;
 /**
  * Where the app reads the chain: a provider key the user holds, a
  * Blockfrost-compatible proxy hosted with the app (it holds the key on the
@@ -72,6 +80,8 @@ export async function hostedSource(): Promise<Source | null> {
 export function envProviderKey(): ProviderKey | null {
   const blockfrost = (import.meta.env.VITE_BLOCKFROST_PROJECT_ID ?? "").trim();
   if (blockfrost) return { kind: "blockfrost", key: blockfrost };
+  const demeter = (import.meta.env.VITE_DEMETER_API_KEY ?? "").trim();
+  if (demeter) return { kind: "demeter", key: demeter };
   const koios = (import.meta.env.VITE_KOIOS_API_KEY ?? "").trim();
   if (koios) return { kind: "koios", key: koios };
   return null;
@@ -80,7 +90,8 @@ export function envProviderKey(): ProviderKey | null {
 export function storedProviderKey(): ProviderKey | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as ProviderKey) : null;
+    const stored = raw ? (JSON.parse(raw) as ProviderKey) : null;
+    return stored?.kind === "demeter" && !isDemeterKey(stored.key) ? null : stored;
   } catch {
     return null;
   }
@@ -99,6 +110,8 @@ export function makeProvider(s: Source): ChainProvider {
   switch (s.kind) {
     case "blockfrost":
       return new BlockfrostProvider(s.key);
+    case "demeter":
+      return new BlockfrostProvider(demeterUrl(s.key));
     case "koios":
       return new KoiosProvider(NETWORK === "preview" ? "preview" : "preprod", s.key);
     case "hosted":
