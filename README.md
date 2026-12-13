@@ -135,18 +135,34 @@ re-running it after a failure continues where it stopped.
 ## Deployment (preprod)
 
 `deployments/preprod.json` records the deployed instance; the client, CLI and
-app all read it.
+app all read it. `just deploy` produced it and this section.
 
 | Item | Value |
 | --- | --- |
-| Protocol settings policy (`settings_typed`) | to be filled in at deployment |
-| Facility validator hash and beacon policy | to be filled in at deployment |
-| Facility address | to be filled in at deployment |
-| Facility reference script | to be filled in at deployment |
-| Test stablecoin `tUSD` policy | to be filled in at deployment |
+| Protocol settings policy (`settings_typed`) | `f643cc15adbbcdcc87caf299148d49558adae44ea4e8992d524c144c` |
+| Facility validator hash and beacon policy | `a087990ac26a90baf5a76525acc7d68d1405d8aaeccfdb54ce0dbd29` |
+| Facility address | [`addr_test1wzsg0xg2cf4fpwh45ajjttx866x3gpwc4tkvlk65ecxm62gdvdddf`](https://preprod.cardanoscan.io/address/addr_test1wzsg0xg2cf4fpwh45ajjttx866x3gpwc4tkvlk65ecxm62gdvdddf) |
+| Facility reference script | [`3a459bfe2238c9cce69bc08c683a8e65fdf5e989588ed9264243c7396e56481f#0`](https://preprod.cardanoscan.io/transaction/3a459bfe2238c9cce69bc08c683a8e65fdf5e989588ed9264243c7396e56481f) |
+| Protocol settings seed UTxO | `9eaffe1a6f7412e44c931be4bb654d458d4aee1e1b5e69f622a2be1f027b2ba1#0` |
+| Test stablecoin `tUSD` policy | [`d43b17ea43847b11499f9c8d3b39c6a8125adda26a95cd3052d84133`](https://preprod.cardanoscan.io/tokenPolicy/d43b17ea43847b11499f9c8d3b39c6a8125adda26a95cd3052d84133) |
+
+Deployment transactions: protocol launch [`ab914aa3fb…`](https://preprod.cardanoscan.io/transaction/ab914aa3fb0e38c0d8cf0a00eeb681d87099a4e895c383fdf8f5dba519af1a4e), facility script [`3a459bfe22…`](https://preprod.cardanoscan.io/transaction/3a459bfe2238c9cce69bc08c683a8e65fdf5e989588ed9264243c7396e56481f), tUSD mint [`315d76299e…`](https://preprod.cardanoscan.io/transaction/315d76299ead4bb8264b5bdcc8493c51a9b3eab9825aa0f711fbc947f1c9e124).
 
 The smart wallet, covenant and wallet admin are parameterised per facility, so
 each facility has its own addresses; `just show <id>` prints them.
+
+### Demo facilities
+
+`just demo` left one facility in each state, signed by three throwaway demo
+wallets (borrower, lender, supplier). Every transaction is on the explorer.
+
+| Facility | What happened | Transactions |
+| --- | --- | --- |
+| `d8a6100209b1…` | 1,000 tUSD in 3 instalments. Funded, paid a supplier 200 tUSD, repaid instalment 1 from the wallet, lender collected. A 10 tUSD payment from the wallet to the borrower was rejected by the covenant. | [set aside seed](https://preprod.cardanoscan.io/transaction/da6577909052e6f390c2a565524b5049bf69dc9a3aa5d546510be9656b44954d), [prepare](https://preprod.cardanoscan.io/transaction/69341f6057548676c5f18ac0fc2984dd48d4803f1b571915b838ca0c79081d97), [open](https://preprod.cardanoscan.io/transaction/72a123d952dcd58d7b7acaa0bc46a94004c2edbb167077991177f15774f5f040), [fund](https://preprod.cardanoscan.io/transaction/d8446856d0ee75aa2380c7128a01bc750170a2342c1561f8698c754a825f9a58), [pay supplier](https://preprod.cardanoscan.io/transaction/b751ae81453acfacd4100306e01472d38c43e9ece04ce40fb2de7c7f48115d5b), [repay](https://preprod.cardanoscan.io/transaction/5ba921f6fe65080e318d085865a43842c09e40b87d861281ef6f91c99cc210b2), [collect](https://preprod.cardanoscan.io/transaction/6d02311ca22bb59eab2c02bc178fe13695fadf6f0cd3b2edea67e4527fa34e80) |
+| `82cb72758369…` | 300 tUSD in 2 instalments. Funded, paid a supplier, repaid in full from the borrower's own funds, wallet released, lender finished. | [set aside seed](https://preprod.cardanoscan.io/transaction/7877c0139fe6c82b56c3933877ac849ce6da50995abe00efc1fbf6e508ce377b), [prepare](https://preprod.cardanoscan.io/transaction/63eb8e0b9418d631db2f2c640f50b07645763db97ef7d525042aecb2c6c954f2), [open](https://preprod.cardanoscan.io/transaction/dccfb90ea582bc1fcb7fd6139ab84969676db88b1ae76d852d3455082f96c3c5), [fund](https://preprod.cardanoscan.io/transaction/76d53101299434d2b951c40ded63fd7c0eb16cc54207ad6053f1859953d15784), [pay supplier](https://preprod.cardanoscan.io/transaction/e8b6e20ad3f04b9c438822430b2550dffec4b5c1ec73e2c57fe85811e4272413), [repay 1](https://preprod.cardanoscan.io/transaction/d3d3c10fe1615b33051465362d8a558c5f84fd5f78f6de2b1b5c853372c82609), [repay 2](https://preprod.cardanoscan.io/transaction/70c240e1b77ba04d4c875a0530f266c47990c53691e7d95a19f4933b64684880), [release](https://preprod.cardanoscan.io/transaction/6e17c1046a052f7e2887afdf817199d82921d8ad8d8f612e255a56db3a303e1a), [finish](https://preprod.cardanoscan.io/transaction/50a3e328bd7f6fd16e368fb62fb2cba449781d66cb1f23ad3eab304d092cd88f) |
+| `bf91fb118426…` | 400 tUSD in 2 four-minute instalments. Funded, paid a supplier, missed instalment 1; the supplier (any third party) marked the default and foreclosed. | [set aside seed](https://preprod.cardanoscan.io/transaction/29c0cdf0f26855121e1388ff37be6cc2aaf60f059fc9e4e441dca70a52e94591), [prepare](https://preprod.cardanoscan.io/transaction/3a03040c04d83f07f31f708c423e6877e5d1eaa996fbe7e45c1eb92aed9c477d), [open](https://preprod.cardanoscan.io/transaction/d819969ef0f53ed77e1d68e6bb9aabf79da08959a8886f2fe42e9ef4d1ac7ba4), [fund](https://preprod.cardanoscan.io/transaction/94571bce379ad4b52dc72bc309c8bb1bddd170d946b810bd0974683afdbb2427), [pay supplier](https://preprod.cardanoscan.io/transaction/a8e7e8d2612fde30ac756f1dee0b701fa796bb96be95177203405ebd1f540b92), [mark default](https://preprod.cardanoscan.io/transaction/5a7fdc4397725820d0d42423f688c107363209d0f54256b2e6af73201f846898), [foreclose](https://preprod.cardanoscan.io/transaction/d2e1a38be1aca57a8798b57416501e6443e64d5aa4a235e64efc9d137f683bb9) |
+| `5ae1968d8c25…` | 2,500 tUSD in 5 monthly instalments, waiting for a lender. | [set aside seed](https://preprod.cardanoscan.io/transaction/35e02d6eb859ee613fc6b33882a6db5115010a7fa17adf705bb234e3aa3fe2ac), [prepare](https://preprod.cardanoscan.io/transaction/377bec849519cf962305d0e9a01f58977a127346820d63001d11c7c2f9c4ef71), [open](https://preprod.cardanoscan.io/transaction/ede5c7844a9a56e527398524024b1d67788131e0a3d9e5c7f61f9d1196e3fe57) |
+| `cb7b72ae0ccb…` | 50 test ADA in 2 instalments, waiting for a lender. Anyone can fund it from the app. | [set aside seed](https://preprod.cardanoscan.io/transaction/f2779e1437dad2e6d25ef114316b717fecaf2a9937d56b5e7c8eeee090b4eea4), [prepare](https://preprod.cardanoscan.io/transaction/bf3faaf5340567dfb97ec8551df6000c4f094bb86d8e7c5de2aa2833cdf74b77), [open](https://preprod.cardanoscan.io/transaction/f2bed159771a0a35e145731d9a771db8c16a17ee6f6cc33cd503e2eff459a53f) |
 
 ## What is reused and what is new
 

@@ -1,0 +1,78 @@
+{
+  "network": "preprod",
+  "wallets": {
+    "borrower": "addr_test1qqgzxhtdfndyl6y0ktyrs42yj6agn0u50d6t07gt04cuq6eljq6raya8a9ch8e2xqmglr3vz46x9n33knhtx8c6u9j8sgtygk4",
+    "lender": "addr_test1qqng7vt0clpuzkv58nuwm7qpc5gfg6qyfkg3w03va3vdv4zqlnelxcdajk45aa4az93zgwu0r5f2pkstlehk6jwgfngq5ngk8c",
+    "supplier": "addr_test1qqzpl55jwq77f4gnq6lx5azt0rh243aucdzqlee0pazdv73xrnutv972q8q3argr44zs47j49jznlmv4sn67cqu5z9as8y9yce"
+  },
+  "steps": {
+    "fund demo wallets": {
+      "txs": {
+        "transfer": "36a4b94934aa8415300b6e3160872decc428ebe0094aefbc7110aeb4bfe3076c"
+      }
+    },
+    "borrower wallet config": {
+      "txs": {
+        "launch": "2bb447672880f61af03cd1fba8b28381f179a2c646af1466470209e321fc2b53"
+      },
+      "note": "policy b7d4be8a840c7736ef29326f70a74d119bc32958294c1c1f1e0ba173"
+    },
+    "active facility: open, fund, pay supplier, repay": {
+      "txs": {
+        "seed": "da6577909052e6f390c2a565524b5049bf69dc9a3aa5d546510be9656b44954d",
+        "prepare": "69341f6057548676c5f18ac0fc2984dd48d4803f1b571915b838ca0c79081d97",
+        "open": "72a123d952dcd58d7b7acaa0bc46a94004c2edbb167077991177f15774f5f040",
+        "fund": "d8446856d0ee75aa2380c7128a01bc750170a2342c1561f8698c754a825f9a58",
+        "spend": "b751ae81453acfacd4100306e01472d38c43e9ece04ce40fb2de7c7f48115d5b",
+        "repay": "5ba921f6fe65080e318d085865a43842c09e40b87d861281ef6f91c99cc210b2",
+        "claim": "6d02311ca22bb59eab2c02bc178fe13695fadf6f0cd3b2edea67e4527fa34e80"
+      },
+      "facility": "d8a6100209b1d47061f84eeec913354a2fb44692e08690b3cc31672792483fd1",
+      "note": "A payment of 10 tUSD from the wallet to the borrower was rejected by the covenant script."
+    },
+    "settled facility: open, fund, pay, repay all, release, finish": {
+      "txs": {
+        "seed": "7877c0139fe6c82b56c3933877ac849ce6da50995abe00efc1fbf6e508ce377b",
+        "prepare": "63eb8e0b9418d631db2f2c640f50b07645763db97ef7d525042aecb2c6c954f2",
+        "open": "dccfb90ea582bc1fcb7fd6139ab84969676db88b1ae76d852d3455082f96c3c5",
+        "fund": "76d53101299434d2b951c40ded63fd7c0eb16cc54207ad6053f1859953d15784",
+        "spend": "e8b6e20ad3f04b9c438822430b2550dffec4b5c1ec73e2c57fe85811e4272413",
+        "repay1": "d3d3c10fe1615b33051465362d8a558c5f84fd5f78f6de2b1b5c853372c82609",
+        "repay2": "70c240e1b77ba04d4c875a0530f266c47990c53691e7d95a19f4933b64684880",
+        "release": "6e17c1046a052f7e2887afdf817199d82921d8ad8d8f612e255a56db3a303e1a",
+        "finish": "50a3e328bd7f6fd16e368fb62fb2cba449781d66cb1f23ad3eab304d092cd88f"
+      },
+      "facility": "82cb72758369e0fcd07bd17d0879e8279da57954d59d564d5ef8768e7cee5651"
+    },
+    "defaulted facility: open, fund, pay, miss, mark default, foreclose": {
+      "txs": {
+        "seed": "29c0cdf0f26855121e1388ff37be6cc2aaf60f059fc9e4e441dca70a52e94591",
+        "prepare": "3a03040c04d83f07f31f708c423e6877e5d1eaa996fbe7e45c1eb92aed9c477d",
+        "open": "d819969ef0f53ed77e1d68e6bb9aabf79da08959a8886f2fe42e9ef4d1ac7ba4",
+        "fund": "94571bce379ad4b52dc72bc309c8bb1bddd170d946b810bd0974683afdbb2427",
+        "spend": "a8e7e8d2612fde30ac756f1dee0b701fa796bb96be95177203405ebd1f540b92",
+        "markDefault": "5a7fdc4397725820d0d42423f688c107363209d0f54256b2e6af73201f846898",
+        "foreclose": "d2e1a38be1aca57a8798b57416501e6443e64d5aa4a235e64efc9d137f683bb9"
+      },
+      "facility": "bf91fb1184262ffb1b64ed5194050d98ee22252ea183d5c02f5ceda75060709c"
+    },
+    "open facility in tUSD, seeking a lender": {
+      "txs": {
+        "seed": "35e02d6eb859ee613fc6b33882a6db5115010a7fa17adf705bb234e3aa3fe2ac",
+        "prepare": "377bec849519cf962305d0e9a01f58977a127346820d63001d11c7c2f9c4ef71",
+        "open": "ede5c7844a9a56e527398524024b1d67788131e0a3d9e5c7f61f9d1196e3fe57"
+      },
+      "facility": "5ae1968d8c25592478f11bcef9ede4527579938d2b7bd4d40372f3543b89ae86"
+    },
+    "open facility in ADA, seeking a lender": {
+      "txs": {
+        "seed": "f2779e1437dad2e6d25ef114316b717fecaf2a9937d56b5e7c8eeee090b4eea4",
+        "prepare": "bf3faaf5340567dfb97ec8551df6000c4f094bb86d8e7c5de2aa2833cdf74b77",
+        "open": "f2bed159771a0a35e145731d9a771db8c16a17ee6f6cc33cd503e2eff459a53f"
+      },
+      "facility": "cb7b72ae0ccbb372970eb6e9d1fd892084a459b0e5daf073bad26d01df9c49ed",
+      "note": "Fundable by anyone with test ADA, from the app."
+    }
+  },
+  "walletConfig": "b7d4be8a840c7736ef29326f70a74d119bc32958294c1c1f1e0ba173"
+}

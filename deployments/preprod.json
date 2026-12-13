@@ -1,0 +1,30 @@
+{
+  "network": "preprod",
+  "protocol": {
+    "seedUtxo": {
+      "txHash": "9eaffe1a6f7412e44c931be4bb654d458d4aee1e1b5e69f622a2be1f027b2ba1",
+      "outputIndex": 0
+    },
+    "authKeyHash": "82a3b4872b4eabf9c51b726bf1fed02c09893bdc1e2b6c247f04aa24",
+    "applyDelay": 0
+  },
+  "scripts": {
+    "protocolPolicy": "f643cc15adbbcdcc87caf299148d49558adae44ea4e8992d524c144c",
+    "facilityHash": "a087990ac26a90baf5a76525acc7d68d1405d8aaeccfdb54ce0dbd29",
+    "facilityAddress": "addr_test1wzsg0xg2cf4fpwh45ajjttx866x3gpwc4tkvlk65ecxm62gdvdddf"
+  },
+  "txs": {
+    "protocolLaunch": "ab914aa3fb0e38c0d8cf0a00eeb681d87099a4e895c383fdf8f5dba519af1a4e",
+    "facilityScript": "3a459bfe2238c9cce69bc08c683a8e65fdf5e989588ed9264243c7396e56481f",
+    "testTokenMint": "315d76299ead4bb8264b5bdcc8493c51a9b3eab9825aa0f711fbc947f1c9e124"
+  },
+  "facilityRef": {
+    "txHash": "3a459bfe2238c9cce69bc08c683a8e65fdf5e989588ed9264243c7396e56481f",
+    "outputIndex": 0
+  },
+  "testToken": {
+    "policyId": "d43b17ea43847b11499f9c8d3b39c6a8125adda26a95cd3052d84133",
+    "name": "74555344",
+    "ticker": "tUSD"
+  }
+}
